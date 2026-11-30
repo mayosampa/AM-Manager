@@ -12,7 +12,7 @@ import { RfafSyncModal } from './RfafSyncModal';
 import { getZoneMeta, StandingsTableCard } from './StandingsTableCard';
 
 export const StandingsScreen: React.FC = () => {
-  const { activeTeam, teamSettings, updateTeamPlayers, updateTeamSettings } = useTeam();
+  const { activeTeam, teamSettings, updateTeamSettings } = useTeam();
   const [activeSubView, setActiveSubView] = useState<'table' | 'calendar' | 'split'>('split');
   const [seasonPlan, setSeasonPlan] = useState<Record<string, any>>({});
   const [syncing, setSyncing] = useState(false);
@@ -63,12 +63,9 @@ export const StandingsScreen: React.FC = () => {
         officialTeamName: sel.officialTeamName || activeTeam.name,
         competitionName: sel.competitionName || compName,
         groupName: sel.groupName || groupName,
-        existingPlayers: activeTeam.players || [],
-        unmatchedSanciones: rfafLink?.unmatchedSanciones || [],
         homeStadium: activeTeam.homeStadium || teamSettings?.homeStadium,
       });
       const cleanRows = deduplicateStandingsRows(res.standings);
-      if (res.candidates.length > 0) await updateTeamPlayers(res.updatedPlayers);
       const nowIso = new Date().toISOString();
       await updateTeamSettings({
         rfafLink: {
@@ -77,7 +74,6 @@ export const StandingsScreen: React.FC = () => {
           competicion: sel.competitionName || compName,
           grupo: sel.groupName || groupName,
           competitionUrl: res.jornadaUrl,
-          unmatchedSanciones: res.remainingUnmatched,
           standings: cleanRows.length > 0 ? cleanRows : standings,
           lastSyncAt: nowIso,
           lastCalendarSyncAt: nowIso,
@@ -86,7 +82,7 @@ export const StandingsScreen: React.FC = () => {
         officialCompetitionLink: { ...sel, codigoEquipo: res.resolvedCodigoEquipo || sel.codigoEquipo, lastSyncedAt: nowIso },
       });
       await loadPlan();
-      setToast(`✅ ${res.candidates.length} jugadores validados, ${res.matches.length} jornadas y clasificación de ${cleanRows.length} equipos actualizadas`);
+      setToast(`✅ ${res.matches.length} jornadas, rivales y clasificación de ${cleanRows.length} clubes actualizadas`);
     } catch (err: any) {
       setToast(`⚠️ ${err?.message || 'No se pudo actualizar en este momento.'}`);
     } finally {

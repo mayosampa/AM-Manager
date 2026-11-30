@@ -1,3 +1,5 @@
+import { supabase } from '../../../services/supabase';
+
 export interface FederationUrlParams {
   origin: string;
   pathname: string;
@@ -9,7 +11,7 @@ export interface FederationUrlParams {
 }
 
 /**
- * Extrae los parámetros clave de cualquier URL de competición federativa (NFG_CmpJornada, NFG_VisCalendario_Vis, NFG_VisClasificacion, NFG_VisEquipos).
+ * Extrae los parámetros clave de cualquier URL pública de competición federativa (NFG_CmpJornada, NFG_VisCalendario_Vis, NFG_VisClasificacion).
  */
 export function extractFederationUrlParams(rawUrl: string): FederationUrlParams | null {
   try {
@@ -72,8 +74,8 @@ export function resolveJornadaUrl(rawUrl: string): string {
 }
 
 /**
- * Descarga el HTML de una página oficial de competición a través del endpoint propio `/api/fed-proxy`
- * (compatible con Vercel y servidor local Vite) con decodificación automática ISO-8859-15 / UTF-8.
+ * Descarga el HTML de una página pública de competición (solo calendario y clasificación) a través
+ * exclusivamente del endpoint autenticado `/api/fed-proxy`, sin utilizar proxies de terceros.
  */
 export async function fetchRfafHtmlDirect(targetUrl: string): Promise<string> {
   const cleanUrl = (targetUrl || '').trim();
@@ -81,15 +83,26 @@ export async function fetchRfafHtmlDirect(targetUrl: string): Promise<string> {
     throw new Error('Introduce un enlace válido que comience por https://');
   }
 
-  let proxyErrorMsg: string | null = null;
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const accessToken = session?.access_token;
+  if (!accessToken) {
+    throw new Error('Inicia sesión para consultar los datos públicos de la competición.');
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 14000);
     const res = await fetch(`/api/fed-proxy?url=${encodeURIComponent(cleanUrl)}`, {
       signal: controller.signal,
       cache: 'no-store',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
     });
     clearTimeout(timeout);
+
     if (res.ok) {
       const text = await res.text();
       if (
@@ -100,72 +113,23 @@ export async function fetchRfafHtmlDirect(targetUrl: string): Promise<string> {
       ) {
         return text;
       }
-    } else {
-      const errData = await res.json().catch(() => null);
-      if (errData?.error) {
-        proxyErrorMsg = errData.error;
-        if (res.status === 400) {
-          throw new Error(errData.error);
-        }
-      }
+      throw new Error(
+        'La página de competición no devolvió datos legibles. Puedes copiar y pegar el contenido manualmente en el cuadro de texto.'
+      );
     }
+
+    const errData = await res.json().catch(() => null);
+    throw new Error(
+      errData?.error ||
+        'No se pudo conectar directamente con la web de la competición. Revisa el enlace o pega el contenido manualmente.'
+    );
   } catch (err: any) {
-    if (proxyErrorMsg && err?.message === proxyErrorMsg) {
-      throw err;
-    }
-  }
-
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 14000);
-    const jinaRes = await fetch(`https://r.jina.ai/${cleanUrl}`, {
-      signal: controller.signal,
-      headers: {
-        'X-Return-Format': 'html',
-        Accept: 'text/html,application/xhtml+xml,*/*',
-      },
-    });
     clearTimeout(timeout);
-    if (jinaRes.ok) {
-      const html = await jinaRes.text();
-      if (html && html.trim().length > 500 && !html.includes('No se ha aceptado el cookie')) {
-        return html;
-      }
+    if (err?.name === 'AbortError') {
+      throw new Error('Tiempo de espera agotado al consultar la competición.');
     }
-  } catch {
-    // pasar a los siguientes fallbacks
+    throw err instanceof Error
+      ? err
+      : new Error('No se pudo conectar directamente con la web de la competición.');
   }
-
-  const fallbackProxies = [
-    `https://api.allorigins.win/raw?url=${encodeURIComponent(cleanUrl)}`,
-    `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(cleanUrl)}`,
-  ];
-
-  for (const proxyUrl of fallbackProxies) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 9000);
-      const res = await fetch(proxyUrl, { signal: controller.signal });
-      clearTimeout(timeout);
-      if (!res.ok) continue;
-
-      const buffer = await res.arrayBuffer();
-      let text = '';
-      try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
-      } catch {
-        text = new TextDecoder('iso-8859-15').decode(buffer);
-      }
-      if (text && text.trim().length > 200 && !text.includes('No se ha aceptado el cookie')) {
-        return text;
-      }
-    } catch {
-      // probar siguiente
-    }
-  }
-
-  throw new Error(
-    proxyErrorMsg ||
-      'No se pudo conectar directamente con la web de la competición. Revisa el enlace o pega el contenido directamente en el cuadro derecho.'
-  );
 }

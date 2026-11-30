@@ -6,11 +6,12 @@
  * no se publican como endpoint en Vercel.
  *
  * Seguridad: NO es un proxy abierto. Solo permite GET por HTTPS a las páginas públicas
- * de consulta de competición (jornada, calendario, clasificación, equipo y login de sesión pública)
- * de la plataforma federativa, bloquea hosts locales/privados y limita tamaño y tiempo.
+ * de consulta de competición (jornada, calendario, clasificación y login de sesión pública)
+ * de la plataforma federativa (exclusivamente datos de clubes/competiciones, nunca fichas personales),
+ * bloquea hosts locales/privados y limita tamaño y tiempo.
  */
 
-const ALLOWED_PAGE = /^\/pnfg\/(NPcd\/NFG_(VisCalendario_Vis|CmpJornada|VisClasificacion|CmpClasificacion|VisEquipos|LstEquipos)|NLogin)$/i;
+const ALLOWED_PAGE = /^\/pnfg\/(NPcd\/NFG_(VisCalendario_Vis|CmpJornada|VisClasificacion|CmpClasificacion)|NLogin)$/i;
 const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|169\.254\.|\[?::1\]?$|\[?fe80:|\[?fc00:|\[?fd00:)/i;
 const ALLOWED_HOSTS = new Set([
   'www.rfaf.es',
@@ -57,17 +58,11 @@ export function validateFederationUrl(raw) {
   }
   if (!ALLOWED_PAGE.test(url.pathname)) {
     throw new FedProxyError(
-      'Este enlace no es una página pública de competición compatible (jornada, calendario, clasificación o equipo).'
+      'Este enlace no es una página pública de competición compatible (jornada, calendario o clasificación).'
     );
   }
   const lowerSearch = url.search.toLowerCase();
-  const isTeamPage = /nfg_visequipos/i.test(url.pathname);
-  if (isTeamPage && !lowerSearch.includes('codigo_equipo=') && !lowerSearch.includes('codequipo=')) {
-    throw new FedProxyError(
-      'El enlace de equipo está incompleto (falta Codigo_Equipo). Pega el enlace completo de la jornada o del equipo.'
-    );
-  }
-  if (!isTeamPage && (!lowerSearch.includes('codcompeticion=') || !lowerSearch.includes('codgrupo='))) {
+  if (!lowerSearch.includes('codcompeticion=') || !lowerSearch.includes('codgrupo=')) {
     throw new FedProxyError(
       'El enlace está cortado o incompleto (faltan CodCompeticion y CodGrupo). Copia y pega la dirección completa desde el navegador.'
     );
@@ -106,45 +101,13 @@ function extractSetCookies(headers) {
 function isValidCompetitionHtml(text) {
   if (!text || text.trim().length < 500) return false;
   if (text.includes('No se ha aceptado el cookie')) return false;
-  return /<table|font_widgetL|anchogoles|Jugadores/i.test(text);
-}
-
-/**
- * Fallback mediante navegador headless (`r.jina.ai` con `X-Return-Format: html`) para cuando el servidor
- * de la competición bloquea las IPs de centros de datos cloud (AWS/Vercel) devolviendo `Content-Length: 0`.
- */
-async function fetchViaHeadlessRelay(targetUrl, signal) {
-  const relayUrl = `https://r.jina.ai/${targetUrl}`;
-  const res = await fetch(relayUrl, {
-    method: 'GET',
-    signal,
-    headers: {
-      'X-Return-Format': 'html',
-      Accept: 'text/html,application/xhtml+xml,*/*',
-      'Accept-Language': 'es-ES,es;q=0.9',
-    },
-  });
-  if (!res.ok) {
-    throw new FedProxyError(`El relay devolvió estado ${res.status}.`, 502);
-  }
-  const declaredLen = Number(res.headers.get('content-length') || 0);
-  if (declaredLen > MAX_BYTES) {
-    throw new FedProxyError('La respuesta excede el tamaño máximo permitido.', 502);
-  }
-  const html = await res.text();
-  if (html.length > MAX_BYTES) {
-    throw new FedProxyError('La respuesta excede el tamaño máximo permitido.', 502);
-  }
-  if (!isValidCompetitionHtml(html)) {
-    throw new FedProxyError('La página devuelta por el relay no contiene tablas de competición.', 502);
-  }
-  return html;
+  return /<table|font_widgetL|anchogoles/i.test(text);
 }
 
 /**
  * Descarga la página validada manteniendo una jarra de cookies en memoria durante el apretón de manos
- * (`302 -> /pnfg/NLogin -> 302 -> NFG_...`) y, si el firewall del servidor devuelve 0 bytes a la IP
- * serverless de Vercel (AWS), utiliza automáticamente el relay con navegador headless.
+ * (`302 -> /pnfg/NLogin -> 302 -> NFG_...`) directamente contra el servidor federativo,
+ * sin delegar peticiones en relays ni terceros externos.
  */
 export async function fetchFederationPage(raw) {
   const initialUrl = validateFederationUrl(raw);
@@ -245,15 +208,17 @@ export async function fetchFederationPage(raw) {
         }
       }
     } catch {
-      // Si el servidor bloquea la IP de AWS/Vercel, pasamos al relay headless
+      // Capturamos debajo para devolver error limpio sin relays externos
     }
 
     if (isValidCompetitionHtml(decoded)) {
       return decoded;
     }
 
-    // 2. Fallback automático mediante relay con navegador headless (salta el bloqueo de IP AWS en Vercel)
-    return await fetchViaHeadlessRelay(initialUrl.toString(), controller.signal);
+    throw new FedProxyError(
+      'La web federativa no devolvió datos válidos o bloqueó la conexión directa. Puedes copiar y pegar el contenido manualmente en el cuadro de texto.',
+      502
+    );
   } catch (err) {
     if (err instanceof FedProxyError) throw err;
     throw new FedProxyError('La web de la competición no respondió a tiempo.', 504);

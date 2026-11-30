@@ -1,31 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, Check, Loader2, Shield, Trophy, Users, X } from 'lucide-react';
+import { Calendar, Check, Loader2, Shield, Trophy, X } from 'lucide-react';
 import { useRfafModalSync } from '../hooks/useRfafModalSync';
 import { RfafGuidedSelector } from './RfafGuidedSelector';
-import { RfafSquadTab } from './RfafSquadTab';
 import { RfafCalendarTab } from './RfafCalendarTab';
 import { RfafStandingsTab } from './RfafStandingsTab';
 
 interface RfafSyncModalProps {
   isOpen: boolean;
   onClose: () => void;
-  initialTab?: 'squad' | 'calendar' | 'standings';
+  initialTab?: 'calendar' | 'standings';
   onCalendarUpdated?: () => void;
 }
 
 const MODAL_TABS = [
-  { id: 'squad', label: '1. Plantilla Oficial (Auto-Rellenar y Validar)', icon: Users },
-  { id: 'calendar', label: '2. Calendario Oficial y Rivales', icon: Calendar },
-  { id: 'standings', label: '3. Clasificación del Grupo', icon: Trophy },
+  { id: 'calendar', label: '1. Calendario Oficial y Rivales', icon: Calendar },
+  { id: 'standings', label: '2. Clasificación del Grupo', icon: Trophy },
 ] as const;
 
 export const RfafSyncModal: React.FC<RfafSyncModalProps> = ({
   isOpen,
   onClose,
-  initialTab = 'squad',
+  initialTab = 'calendar',
   onCalendarUpdated,
 }) => {
-  const [activeTab, setActiveTab] = useState<'squad' | 'calendar' | 'standings'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'calendar' | 'standings'>(initialTab);
   const {
     activeTeam,
     teamSettings,
@@ -40,17 +38,19 @@ export const RfafSyncModal: React.FC<RfafSyncModalProps> = ({
     savingAll,
     syncSummary,
     syncError,
-    syncedCandidates,
     syncedMatches,
     syncedClubs,
     syncedStandings,
-    updateTeamPlayers,
     persistRfafLinkPatch,
     handleSelectionChange,
     handleSyncAll,
     handleSaveStandings,
     handleSaveAndApplyAll,
   } = useRfafModalSync(onCalendarUpdated);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -79,7 +79,7 @@ export const RfafSyncModal: React.FC<RfafSyncModalProps> = ({
             <div>
               <h2 id="rfaf-sync-modal-title" className="text-[15px] font-semibold text-slate-900">Conexión Oficial de Competición · {activeTeam.name}</h2>
               <p className="text-[11px] text-slate-500">
-                Elige tu competición, grupo y equipo para sincronizar en 1 clic plantilla, calendario, rivales y clasificación.
+                Elige tu competición, grupo y equipo para sincronizar calendario, clubes rivales y clasificación oficial.
               </p>
             </div>
           </div>
@@ -122,20 +122,6 @@ export const RfafSyncModal: React.FC<RfafSyncModalProps> = ({
         </div>
 
         <div className="p-5 overflow-y-auto flex-1 custom-scrollbar bg-white">
-          {activeTab === 'squad' && (
-            <RfafSquadTab
-              clubName={clubRfaf || activeTeam.name}
-              players={activeTeam.players || []}
-              unmatchedSanciones={existingLink?.unmatchedSanciones || []}
-              rfafTeamUrl={sharedUrl}
-              syncedCandidates={syncedCandidates}
-              onChangeUrl={setSharedUrl}
-              onApplySquad={async res => {
-                await updateTeamPlayers(res.updatedPlayers);
-                await persistRfafLinkPatch({ unmatchedSanciones: res.remainingUnmatched, lastSyncAt: new Date().toISOString() });
-              }}
-            />
-          )}
           {activeTab === 'calendar' && (
             <RfafCalendarTab
               teamId={activeTeam.id}
@@ -166,7 +152,7 @@ export const RfafSyncModal: React.FC<RfafSyncModalProps> = ({
 
         <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <span className="text-[11px] text-slate-600">
-            Al pulsar <strong className="text-emerald-700">⚡ Sincronizar Todo</strong> se descargan y aplican automáticamente Plantilla, Calendario, Rivales y Clasificación.
+            Al pulsar <strong className="text-emerald-700">⚡ Sincronizar Todo</strong> se actualizan automáticamente Calendario, Clubes Rivales y Clasificación oficial.
           </span>
           <div className="flex items-center gap-2 shrink-0">
             <button

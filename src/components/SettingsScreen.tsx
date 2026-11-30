@@ -15,6 +15,7 @@ interface TeamSettings {
   crestUrl: string;
   defaultFormation: string;
   homeStadium?: string;
+  youthPrivacyMode?: boolean;
 }
 
 export function SettingsScreen() {
@@ -147,6 +148,8 @@ export function SettingsScreen() {
         onChangeCrestUrl={crestUrl => setSettings({ ...settings, crestUrl })}
         defaultFormation={settings.defaultFormation}
         onChangeDefaultFormation={defaultFormation => setSettings({ ...settings, defaultFormation })}
+        youthPrivacyMode={settings.youthPrivacyMode ?? (activeTeam.modality === 'F7')}
+        onChangeYouthPrivacyMode={youthPrivacyMode => setSettings({ ...settings, youthPrivacyMode })}
         customCategories={customCategories}
         onUpdateCategories={updateCustomCategories}
       />

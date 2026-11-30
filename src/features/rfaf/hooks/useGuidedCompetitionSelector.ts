@@ -15,7 +15,7 @@ import {
   getPreloadedTeamsInGroup,
 } from '../../../services/rfafConnectorService';
 import { DEFAULT_TEMPORADA } from '../../../services/fedCatalogData';
-import { normalizeRfafText } from '../../../services/quintaAmarillaSync';
+import { normalizeRfafText } from '../../../shared/utils/textNormalize';
 
 interface UseGuidedCompetitionSelectorArgs {
   activeTeamName: string;

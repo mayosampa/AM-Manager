@@ -13,7 +13,7 @@ interface CompetitionLinkStatusCardProps {
 export const CompetitionLinkStatusCard: React.FC<CompetitionLinkStatusCardProps> = ({
   onOpenModal,
 }) => {
-  const { activeTeam, teamSettings, updateTeamPlayers, updateTeamSettings } = useTeam();
+  const { activeTeam, teamSettings, updateTeamSettings } = useTeam();
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -48,13 +48,10 @@ export const CompetitionLinkStatusCard: React.FC<CompetitionLinkStatusCardProps>
         officialTeamName: sel.officialTeamName || activeTeam.name,
         competitionName: sel.competitionName || compName,
         groupName: sel.groupName || groupName,
-        existingPlayers: activeTeam.players || [],
-        unmatchedSanciones: rfafLink?.unmatchedSanciones || [],
         homeStadium: activeTeam.homeStadium || teamSettings?.homeStadium,
       });
 
       const cleanStandings = deduplicateStandingsRows(res.standings);
-      if (res.candidates.length > 0) await updateTeamPlayers(res.updatedPlayers);
 
       const nowIso = new Date().toISOString();
       await updateTeamSettings({
@@ -64,7 +61,6 @@ export const CompetitionLinkStatusCard: React.FC<CompetitionLinkStatusCardProps>
           competicion: sel.competitionName || compName,
           grupo: sel.groupName || groupName,
           competitionUrl: res.jornadaUrl,
-          unmatchedSanciones: res.remainingUnmatched,
           standings: cleanStandings.length > 0 ? cleanStandings : deduplicateStandingsRows(rfafLink?.standings),
           lastSyncAt: nowIso,
           lastCalendarSyncAt: nowIso,
@@ -78,7 +74,7 @@ export const CompetitionLinkStatusCard: React.FC<CompetitionLinkStatusCardProps>
       });
 
       setToast(
-        `✅ ${res.candidates.length} jugadores validados, ${res.matches.length} jornadas y clasificación de ${cleanStandings.length} equipos actualizadas`
+        `✅ ${res.matches.length} jornadas, rivales y clasificación de ${cleanStandings.length} clubes actualizadas`
       );
     } catch (err: any) {
       setToast(`⚠️ ${err?.message || 'Error al sincronizar ahora.'}`);
@@ -100,7 +96,7 @@ export const CompetitionLinkStatusCard: React.FC<CompetitionLinkStatusCardProps>
             </div>
           ) : (
             <p className="text-[12px] text-slate-600">
-              Vincula este equipo a su competición y grupo oficial para sincronizar plantilla, calendario, rivales y clasificación.
+              Vincula este equipo a su competición y grupo oficial para sincronizar calendario, clubes rivales y clasificación.
             </p>
           )}
         </div>

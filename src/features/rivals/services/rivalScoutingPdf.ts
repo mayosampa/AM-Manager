@@ -157,7 +157,7 @@ export async function exportRivalScoutingPDF(
 
   autoTable(doc, {
     startY: nextY,
-    head: [['Dorsal', 'Jugador Clave', 'Posición', 'Perfil', 'Amenaza', 'Características / Cómo defenderle']],
+    head: [['Dorsal', 'Referencia Táctica', 'Posición', 'Perfil', 'Amenaza', 'Características / Cómo defenderle']],
     body: keyPlayerRows,
     theme: 'grid',
     headStyles: { fillColor: [28, 28, 31], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8.5 },

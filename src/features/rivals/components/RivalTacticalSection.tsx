@@ -235,6 +235,9 @@ export const RivalTacticalSection: React.FC<RivalTacticalSectionProps> = ({ scou
             <Plus className="w-3 h-3" /> Añadir Jugador
           </button>
         </div>
+        <div className="p-2.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200 leading-relaxed">
+          Privacidad RGPD: utiliza dorsales o referencias tácticas (ej. «#9 DC zurdo»). Evita introducir nombres y apellidos reales de jugadores rivales, especialmente en categorías de menores.
+        </div>
         {!scouting.keyPlayers || scouting.keyPlayers.length === 0 ? (
           <p className="text-[12px] text-[#666666]">Sin jugadores clave registrados todavía.</p>
         ) : (
@@ -255,7 +258,8 @@ export const RivalTacticalSection: React.FC<RivalTacticalSectionProps> = ({ scou
                   type="text"
                   value={kp.name}
                   onChange={e => updateKeyPlayer(kp.id, { name: e.target.value })}
-                  placeholder="Nombre / Apodo"
+                  placeholder="Referencia Táctica (Dorsal / Posición, ej. #9 DC zurdo)"
+                  aria-label="Referencia Táctica (Dorsal / Posición)"
                   className="col-span-5 sm:col-span-3 h-8 bg-[#050505] border border-[#262626] rounded px-2.5 text-[12px] text-[#EDEDED]"
                 />
                 <input

@@ -2,20 +2,17 @@ import { useEffect, useState } from 'react';
 import { useTeam } from '../../../context/TeamContext';
 import {
   FedMatchDayItem,
-  FedPlayerCandidate,
   FedStandingRow,
   OfficialCompetitionLink,
 } from '../../../types';
 import {
-  aplicarCandidatosValidadosAPlantilla,
-  buildCandidatesFromCurrentTeam,
   deduplicateStandingsRows,
   syncAllCompetitionData,
   syncRivalsFromStandings,
 } from '../../../services/rfafConnectorService';
 
 export function useRfafModalSync(onCalendarUpdated?: () => void) {
-  const { activeTeam, teamSettings, updateTeamPlayers, updateTeamSettings } = useTeam();
+  const { activeTeam, teamSettings, updateTeamSettings } = useTeam();
 
   const existingLink = teamSettings?.rfafLink;
   const existingOfficial = teamSettings?.officialCompetitionLink;
@@ -32,7 +29,6 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
   const [savingAll, setSavingAll] = useState(false);
   const [syncSummary, setSyncSummary] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [syncedCandidates, setSyncedCandidates] = useState<FedPlayerCandidate[] | null>(null);
   const [syncedMatches, setSyncedMatches] = useState<FedMatchDayItem[] | null>(null);
   const [syncedClubs, setSyncedClubs] = useState<string[] | null>(null);
   const [syncedStandings, setSyncedStandings] = useState<FedStandingRow[] | null>(null);
@@ -44,7 +40,6 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
     setSharedUrl(existingLink?.competitionUrl || '');
     setSyncSummary(null);
     setSyncError(null);
-    setSyncedCandidates(null);
     setSyncedMatches(null);
     setSyncedClubs(null);
     setSyncedStandings(null);
@@ -81,7 +76,6 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
     setSyncError(null);
     setSyncedStandings([]);
     setSyncedMatches([]);
-    setSyncedCandidates([]);
     try {
       const res = await syncAllCompetitionData({
         teamId: activeTeam.id,
@@ -92,17 +86,11 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
         officialTeamName: sel.officialTeamName,
         competitionName: sel.competitionName || competicion,
         groupName: sel.groupName || grupo,
-        existingPlayers: activeTeam.players || [],
-        unmatchedSanciones: existingLink?.unmatchedSanciones || [],
         homeStadium: activeTeam.homeStadium || teamSettings?.homeStadium,
       });
 
       const cleanStandings = deduplicateStandingsRows(res.standings);
 
-      if (res.candidates.length > 0) {
-        setSyncedCandidates(res.candidates);
-        await updateTeamPlayers(res.updatedPlayers);
-      }
       if (res.matches.length > 0) {
         setSyncedMatches(res.matches);
         setSyncedClubs(res.detectedClubs);
@@ -114,7 +102,6 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
       await persistRfafLinkPatch(
         {
           competitionUrl: res.jornadaUrl,
-          unmatchedSanciones: res.remainingUnmatched,
           standings: cleanStandings.length > 0 ? cleanStandings : deduplicateStandingsRows(existingLink?.standings),
           lastSyncAt: nowIso,
           lastCalendarSyncAt: nowIso,
@@ -124,7 +111,7 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
       );
 
       setSyncSummary(
-        `✅ ${res.candidates.length} jugadores validados, ${res.matches.length} jornadas y clasificación de ${cleanStandings.length} equipos actualizadas`
+        `✅ ${res.matches.length} jornadas, rivales y clasificación de ${cleanStandings.length} clubes actualizados`
       );
     } catch (err: any) {
       setSyncError(err?.message || 'Error al sincronizar los datos de la competición.');
@@ -145,17 +132,6 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
     if (!activeTeam) return;
     setSavingAll(true);
     try {
-      const cands =
-        syncedCandidates && syncedCandidates.length > 0
-          ? syncedCandidates
-          : buildCandidatesFromCurrentTeam(activeTeam.players || [], existingLink?.unmatchedSanciones || []);
-      const squadRes = aplicarCandidatosValidadosAPlantilla(
-        activeTeam.players || [],
-        cands,
-        existingLink?.unmatchedSanciones || []
-      );
-      await updateTeamPlayers(squadRes.updatedPlayers);
-
       const cleanStandings = deduplicateStandingsRows(syncedStandings || existingLink?.standings || []);
       if (cleanStandings.length > 0) {
         await syncRivalsFromStandings(activeTeam.id, clubRfaf || activeTeam.name, cleanStandings);
@@ -163,7 +139,6 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
 
       const nowIso = new Date().toISOString();
       await persistRfafLinkPatch({
-        unmatchedSanciones: squadRes.remainingUnmatched,
         standings: cleanStandings,
         lastSyncAt: nowIso,
         lastStandingsSyncAt: nowIso,
@@ -172,7 +147,7 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
       const matchCount = syncedMatches?.length ?? 0;
       const teamCount = cleanStandings.length;
       setSyncSummary(
-        `✅ ${cands.filter(c => c.selected).length} jugadores validados${matchCount > 0 ? `, ${matchCount} jornadas` : ''} y clasificación de ${teamCount} equipos actualizadas`
+        `✅ ${matchCount > 0 ? `${matchCount} jornadas y ` : ''}clasificación de ${teamCount} clubes actualizadas`
       );
       onCalendarUpdated?.();
     } finally {
@@ -194,11 +169,9 @@ export function useRfafModalSync(onCalendarUpdated?: () => void) {
     savingAll,
     syncSummary,
     syncError,
-    syncedCandidates,
     syncedMatches,
     syncedClubs,
     syncedStandings,
-    updateTeamPlayers,
     persistRfafLinkPatch,
     handleSelectionChange,
     handleSyncAll,

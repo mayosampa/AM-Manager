@@ -38,25 +38,15 @@ function fail(operation: string, error: { message?: string }): never {
   throw new Error(`${operation}: ${error.message || 'error desconocido de Supabase'}`, { cause: error });
 }
 
-function isMissingUserIdColumnError(error: { code?: string; message?: string } | null): boolean {
-  if (!error) return false;
-  return (
-    (error.code === 'PGRST204' || error.code === '42703') &&
-    String(error.message || '').toLowerCase().includes('user_id')
-  );
-}
-
 async function upsertScoped(
   table: 'teams' | 'match_history' | 'exercises' | 'season_plan',
   payload: Record<string, any>,
   userId: string
 ): Promise<{ error: any }> {
-  const res = await supabase.from(table).upsert({ ...payload, user_id: userId }, { onConflict: 'id' });
-  if (isMissingUserIdColumnError(res.error)) {
-    console.warn(`[db] Ejecuta supabase_security_hardening.sql para habilitar user_id y RLS en '${table}'.`);
-    return await supabase.from(table).upsert(payload, { onConflict: 'id' });
+  if (!userId) {
+    throw new Error('Sesión no autenticada. Inicia sesión para guardar cambios.');
   }
-  return res;
+  return await supabase.from(table).upsert({ ...payload, user_id: userId }, { onConflict: 'id' });
 }
 
 // Debounce queues for write-heavy tables (supports coalesced callers without hanging promises)

@@ -1,9 +1,13 @@
 import { supabase } from '../../../services/supabase';
-import { performCleanLogout, requireAuthUserId } from '../../../services/authSession';
+import {
+  performCleanLogout,
+  purgeLocalSensitiveCaches,
+  requireAuthUserId,
+} from '../../../services/authSession';
 
 export interface GdprExportBundle {
   exportedAt: string;
-  formatVersion: '1.0';
+  formatVersion: '1.1';
   platform: string;
   gdprBasis: string;
   account: {
@@ -12,6 +16,7 @@ export interface GdprExportBundle {
     metadata: Record<string, any>;
   };
   data: {
+    user_profile: Record<string, any> | null;
     teams: any[];
     match_history: any[];
     exercises: any[];
@@ -20,27 +25,47 @@ export interface GdprExportBundle {
 }
 
 /**
- * Consulta si la sesión actual pertenece al staff fundador mediante RPC `is_founder_staff`
- * (con fallback seguro si la función SQL aún no se ha desplegado).
+ * Comprueba si el usuario pertenece a un club multiusuario (`club_members`) con más de 1 miembro
+ * o con rol de coordinación/propiedad para mostrar avisos informativos sobre datos compartidos.
+ * Nunca utiliza bypass global ni hardcodes de clubes concretos.
  */
-export async function checkIsFounderStaff(): Promise<boolean> {
+export async function checkIsMultiUserClubMember(): Promise<boolean> {
   try {
-    const { data, error } = await supabase.rpc('is_founder_staff');
-    if (!error && typeof data === 'boolean') return data;
+    const userId = await requireAuthUserId();
+    const { data: memberships, error } = await supabase
+      .from('club_members')
+      .select('club_id, role')
+      .eq('user_id', userId);
+
+    if (error || !Array.isArray(memberships) || memberships.length === 0) {
+      return false;
+    }
+
+    for (const m of memberships) {
+      const { count } = await supabase
+        .from('club_members')
+        .select('user_id', { count: 'exact', head: true })
+        .eq('club_id', m.club_id);
+      if ((count ?? 0) > 1 || m.role === 'owner' || m.role === 'coordinator') {
+        return true;
+      }
+    }
+    return false;
   } catch {
-    // fallback silencioso si la RPC todavía no existe
+    return false;
   }
-  return false;
 }
 
 /**
- * Exporta todos los datos del usuario autenticado en formato JSON (Art. 20 RGPD - Portabilidad).
+ * Exporta todos los datos del usuario autenticado (incluyendo `user_profiles`)
+ * en formato JSON (Art. 20 RGPD - Portabilidad).
  */
 export async function exportAllUserDataAsJson(): Promise<GdprExportBundle> {
   const userId = await requireAuthUserId();
   const { data: userData } = await supabase.auth.getUser();
 
-  const [teamsRes, matchesRes, exercisesRes, planRes] = await Promise.all([
+  const [profileRes, teamsRes, matchesRes, exercisesRes, planRes] = await Promise.all([
+    supabase.from('user_profiles').select('*').eq('id', userId).maybeSingle(),
     supabase.from('teams').select('*'),
     supabase.from('match_history').select('*'),
     supabase.from('exercises').select('*'),
@@ -54,7 +79,7 @@ export async function exportAllUserDataAsJson(): Promise<GdprExportBundle> {
 
   const bundle: GdprExportBundle = {
     exportedAt: new Date().toISOString(),
-    formatVersion: '1.0',
+    formatVersion: '1.1',
     platform: 'AM Manager (ammanager.es)',
     gdprBasis: 'Derecho a la portabilidad de los datos (Art. 20 RGPD)',
     account: {
@@ -63,6 +88,7 @@ export async function exportAllUserDataAsJson(): Promise<GdprExportBundle> {
       metadata: userData?.user?.user_metadata ?? {},
     },
     data: {
+      user_profile: profileRes.error ? null : profileRes.data ?? null,
       teams: teamsRes.data || [],
       match_history: matchesRes.data || [],
       exercises: exercisesRes.data || [],
@@ -86,19 +112,43 @@ export async function exportAllUserDataAsJson(): Promise<GdprExportBundle> {
 }
 
 /**
- * Elimina todos los registros propiedad del `user_id` actual en Supabase
- * (`match_history`, `exercises`, `season_plan`, `teams`), purga cachés locales y cierra sesión.
+ * Ejecuta la supresión completa (Art. 17 RGPD) llamando al endpoint autenticado `/api/delete-account`:
+ * borra datos de negocio, membresías, `user_profiles` y el registro `auth.users`,
+ * purga cachés locales y cierra la sesión local.
  */
 export async function deleteAllUserDataAndLogout(): Promise<void> {
-  const userId = await requireAuthUserId();
+  await requireAuthUserId();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
 
-  const tables = ['match_history', 'exercises', 'season_plan', 'teams'] as const;
-  for (const table of tables) {
-    const { error } = await supabase.from(table).delete().eq('user_id', userId);
-    if (error) {
-      throw new Error(`No se pudieron eliminar tus datos en '${table}': ${error.message}`);
-    }
+  const accessToken = session?.access_token;
+  if (!accessToken) {
+    throw new Error('Sesión no autenticada. Inicia sesión nuevamente para eliminar tu cuenta.');
   }
 
-  await performCleanLogout();
+  const res = await fetch('/api/delete-account', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ confirmText: 'ELIMINAR' }),
+  });
+
+  if (!res.ok) {
+    const errPayload = await res.json().catch(() => null);
+    throw new Error(
+      errPayload?.error ||
+        `No se pudo completar la eliminación de la cuenta (código ${res.status}).`
+    );
+  }
+
+  await purgeLocalSensitiveCaches();
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+  } catch {
+    // La cuenta ya fue eliminada en auth.users; limpiamos sesión local igualmente
+    await performCleanLogout().catch(() => {});
+  }
 }

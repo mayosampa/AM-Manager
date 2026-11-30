@@ -48,7 +48,7 @@ export async function purgeLocalSensitiveCaches(): Promise<void> {
 
   if (typeof window !== 'undefined') {
     try {
-      sessionStorage.removeItem('am_open_callup_validator');
+      window.sessionStorage.clear();
       const keysToDelete: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);

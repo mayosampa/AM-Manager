@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef, Suspense } from 'react';
-import { Loader2, PanelLeftClose, PanelLeftOpen, ChevronUp, ShieldCheck, Trophy, X, LogOut, AlertTriangle, ClipboardList } from 'lucide-react';
+import React, { useState, useEffect, Suspense } from 'react';
+import { Loader2, PanelLeftClose, PanelLeftOpen, ChevronUp, Trophy, X, LogOut, AlertTriangle, ClipboardList } from 'lucide-react';
 import { useSession } from './context/SessionContext';
 import { supabase } from './services/supabase';
 import { performCleanLogout } from './services/authSession';
@@ -18,11 +18,6 @@ import { AmWatermark } from './shared/ui/AmWatermark';
 import { PasswordRecoveryModal } from './features/auth/components/PasswordRecoveryModal';
 import { CookieConsentBanner } from './features/legal/components/CookieConsentBanner';
 import { useTeam } from './context/TeamContext';
-import {
-  decodificarQaPayload,
-  sincronizarPlantillaConQuintaAmarilla,
-  fetchSancionesFromQuintaAmarilla,
-} from './services/quintaAmarillaSync';
 import {
   IconDashboard,
   IconPlanner,
@@ -100,14 +95,7 @@ export default function App() {
   const [selectedSessionDateKey, setSelectedSessionDateKey] = useState<string>(() => getLocalTodayDateString());
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const { sessionId } = useSession();
-  const { teamSettings, teams, activeTeam, activeTeamId, selectTeam, updateTeamPlayers, updateTeamSettings, syncError, clearSyncError } = useTeam();
-  const [qaSyncToast, setQaSyncToast] = useState<{
-    club: string;
-    totalSanciones: number;
-    blockedCount: number;
-    unmatchedCount: number;
-  } | null>(null);
-  const qaProcessedRef = useRef(false);
+  const { teamSettings, teams, activeTeam, activeTeamId, selectTeam, syncError, clearSyncError } = useTeam();
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [unauthView, setUnauthView] = useState<UnauthView>(() => resolveInitialUnauthView());
@@ -154,83 +142,6 @@ export default function App() {
 
     return () => subscription.unsubscribe();
   }, []);
-
-  // Captura automática de ?qa_payload=... o ?qa_club=... desde QuintaAmarilla
-  useEffect(() => {
-    if (!isAuthenticated || !activeTeam || qaProcessedRef.current) return;
-    const search = window.location.search;
-    if (!search || (!search.includes('qa_club') && !search.includes('qa_payload'))) return;
-
-    const params = new URLSearchParams(search);
-    const qaClub = params.get('qa_club') || '';
-    const qaRival = params.get('qa_rival') || '';
-    const qaComp = params.get('qa_comp') || '';
-    const qaGrupo = params.get('qa_grupo') || '';
-    const qaJornada = params.get('qa_jornada') || '';
-    const qaPayload = params.get('qa_payload') || '';
-
-    if (!qaClub && !qaPayload) return;
-    qaProcessedRef.current = true;
-
-    // Limpiar los query params de la URL inmediatamente
-    const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
-    window.history.replaceState({}, document.title, cleanUrl);
-
-    (async () => {
-      try {
-        let sanciones = qaPayload ? decodificarQaPayload(qaPayload) : [];
-        if (sanciones.length === 0 && qaClub) {
-          sanciones = await fetchSancionesFromQuintaAmarilla({
-            clubRfaf: qaClub,
-            competicion: qaComp,
-            grupo: qaGrupo,
-          });
-        }
-
-        const { updatedPlayers, unmatchedSanciones } = sincronizarPlantillaConQuintaAmarilla(
-          activeTeam.players || [],
-          sanciones
-        );
-
-        await updateTeamPlayers(updatedPlayers);
-        await updateTeamSettings({
-          rfafLink: {
-            ...(teamSettings?.rfafLink || {}),
-            competicion: qaComp || teamSettings?.rfafLink?.competicion || '',
-            grupo: qaGrupo || teamSettings?.rfafLink?.grupo || '',
-            clubRfaf: qaClub || teamSettings?.rfafLink?.clubRfaf || activeTeam.name,
-            lastJornada: qaJornada || teamSettings?.rfafLink?.lastJornada || 'TODAS',
-            lastSyncAt: new Date().toISOString(),
-            unmatchedSanciones,
-          },
-        });
-
-        try {
-          sessionStorage.setItem(
-            'am_open_callup_validator',
-            JSON.stringify({
-              club: qaClub || activeTeam.name,
-              rival: qaRival,
-              timestamp: Date.now(),
-            })
-          );
-        } catch {
-          // ignore storage error
-        }
-
-        const blockedCount = updatedPlayers.filter(p => p && p.isActive !== false && p.isSuspended).length;
-        setQaSyncToast({
-          club: qaClub || activeTeam.name,
-          totalSanciones: sanciones.length,
-          blockedCount,
-          unmatchedCount: unmatchedSanciones.length,
-        });
-        setActiveView('match');
-      } catch (err) {
-        console.error('[QuintaAmarilla] Error sincronizando convocatoria:', err);
-      }
-    })();
-  }, [isAuthenticated, activeTeam, teamSettings?.rfafLink, updateTeamPlayers, updateTeamSettings]);
 
   if (isAuthenticated === null) {
     return (
@@ -301,30 +212,6 @@ export default function App() {
 
   return (
     <div className="h-screen bg-[#F8FAFC] text-slate-900 font-sans flex flex-col overflow-hidden">
-      {qaSyncToast && (
-        <div className="fixed top-4 right-4 z-[200] max-w-md bg-white border border-emerald-200 text-slate-900 px-4 py-3 rounded-lg shadow-md flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
-          <ShieldCheck className="w-5 h-5 text-[#059669] shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0 text-[12px]">
-            <div className="font-semibold text-emerald-800">
-              Sincronizado con QuintaAmarilla ({qaSyncToast.club})
-            </div>
-            <div className="text-slate-600 mt-0.5">
-              {qaSyncToast.blockedCount} jugador(es) bloqueados por sanción ·{' '}
-              {qaSyncToast.unmatchedCount > 0
-                ? `${qaSyncToast.unmatchedCount} pendiente(s) de vincular en convocatoria`
-                : 'Plantilla vinculada al 100%'}
-            </div>
-          </div>
-          <button
-            onClick={() => setQaSyncToast(null)}
-            className="text-slate-400 hover:text-slate-900 p-1 rounded cursor-pointer"
-            aria-label="Cerrar aviso"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       {syncError && (
         <div role="alert" className="fixed top-16 right-4 z-[200] max-w-md bg-red-50 border border-red-200 text-red-900 px-4 py-3 rounded-lg shadow-md flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />

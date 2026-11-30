@@ -3,8 +3,7 @@ import { AlertTriangle, Loader2, ShieldAlert, Trash2, X } from 'lucide-react';
 
 interface GdprEraseModalProps {
   isOpen: boolean;
-  isFounderStaff: boolean;
-  hasSharedClubHint: boolean;
+  hasSharedClubAccess: boolean;
   deleting: boolean;
   error: string | null;
   onClose: () => void;
@@ -13,8 +12,7 @@ interface GdprEraseModalProps {
 
 export const GdprEraseModal: React.FC<GdprEraseModalProps> = ({
   isOpen,
-  isFounderStaff,
-  hasSharedClubHint,
+  hasSharedClubAccess,
   deleting,
   error,
   onClose,
@@ -53,7 +51,7 @@ export const GdprEraseModal: React.FC<GdprEraseModalProps> = ({
             </div>
             <div>
               <h3 id="gdpr-erase-title" className="text-[15px] font-semibold text-slate-900">
-                Supresión de Datos (Derecho al Olvido)
+                Supresión Definitiva de Cuenta y Datos
               </h3>
               <p className="text-[11px] text-slate-500">Acción irreversible · Art. 17 RGPD</p>
             </div>
@@ -69,17 +67,17 @@ export const GdprEraseModal: React.FC<GdprEraseModalProps> = ({
           </button>
         </div>
 
-        {(isFounderStaff || hasSharedClubHint) && (
+        {hasSharedClubAccess && (
           <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[12px] flex items-start gap-2.5">
             <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <span>
-              <strong>Protección Staff Fundador (C.D. Álora):</strong> tu cuenta tiene permisos de cuerpo técnico compartido. Esta operación borrará únicamente los registros cuyo propietario sea tu <code className="text-amber-800 font-semibold">user_id</code> actual, pero podría afectar a datos creados por ti para C.D. Álora. Verifica antes con tu compañero o exporta una copia JSON.
+              <strong>Aviso de club compartido:</strong> tu cuenta forma parte de un espacio de trabajo compartido de club. Esta acción eliminará definitivamente tu cuenta de usuario y todos los registros creados por tu <code className="text-amber-800 font-semibold">user_id</code> actual. Exporta una copia JSON antes si otros técnicos necesitan conservar datos del club.
             </span>
           </div>
         )}
 
         <p className="text-[12.5px] text-slate-600 leading-relaxed">
-          Se eliminarán permanentemente de Supabase todos los equipos, plantillas, partidos, planificaciones y ejercicios vinculados a tu cuenta (<code className="text-slate-900 font-semibold">user_id</code>), se limpiará la caché local y se cerrará tu sesión.
+          Se eliminarán permanentemente de Supabase todos los equipos, plantillas, partidos, planificaciones, ejercicios, tu perfil de entrenador y tu cuenta de acceso (<code className="text-slate-900 font-semibold">auth.users</code>), se limpiará la caché local y se cerrará tu sesión.
         </p>
 
         <div>

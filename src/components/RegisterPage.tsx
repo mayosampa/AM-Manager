@@ -7,7 +7,12 @@ import {
 import { AmBrandLogo } from '../shared/ui/AmBrandLogo';
 import { AmWatermark } from '../shared/ui/AmWatermark';
 import { RegisterValueSidebar } from '../features/auth/components/RegisterValueSidebar';
-import { LEGAL_VERSION, LegalDocType, LegalModals } from '../features/legal/components/LegalModals';
+import {
+  CURRENT_DPA_VERSION,
+  LEGAL_VERSION,
+  LegalDocType,
+  LegalModals,
+} from '../features/legal/components/LegalModals';
 import { CookieConsentBanner } from '../features/legal/components/CookieConsentBanner';
 
 export interface RegisterPageProps {
@@ -23,7 +28,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
     email: '', password: '', fullName: '', birthYear: '', clubName: '', province: '',
     coachRole: 'primer_entrenador' as CoachRole, mainCategory: 'senior_regional' as MainCategory,
   });
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
+  const [declaredClubAuth, setDeclaredClubAuth] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -37,8 +43,9 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
     setError(null);
     setNotice(null);
     if (!form.fullName.trim()) { setError('Introduce tu nombre y apellidos para completar el alta.'); return; }
-    if (form.password.length < 6) { setError('La contraseña debe tener al menos 6 caracteres.'); return; }
-    if (!acceptedTerms) { setError('Debes aceptar la Política de Privacidad y las Condiciones de Uso.'); return; }
+    if (form.password.length < 8) { setError('La contraseña debe tener al menos 8 caracteres.'); return; }
+    if (!acceptedLegal) { setError('Debes aceptar las Condiciones de Uso, la Política de Privacidad y el Contrato de Encargo (DPA).'); return; }
+    if (!declaredClubAuth) { setError('Debes confirmar la autorización del club y cumplimiento del Art. 7 LOPDGDD sobre menores.'); return; }
 
     const parsedYear = form.birthYear.trim() ? Number(form.birthYear.trim()) : null;
     if (parsedYear !== null && (!Number.isInteger(parsedYear) || parsedYear < 1940 || parsedYear > 2010)) {
@@ -48,6 +55,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
 
     setLoading(true);
     try {
+      const acceptedAt = new Date().toISOString();
       const { data, error: signUpErr } = await supabase.auth.signUp({
         email: form.email.trim(),
         password: form.password,
@@ -60,9 +68,12 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
             coach_role: form.coachRole,
             main_category: form.mainCategory,
             province: form.province.trim(),
-            accepted_terms_at: new Date().toISOString(),
+            accepted_terms_at: acceptedAt,
             terms_version: LEGAL_VERSION,
             club_authorization_declared: true,
+            minors_consent_declared: true,
+            dpa_version: CURRENT_DPA_VERSION,
+            dpa_accepted_at: acceptedAt,
           },
         },
       });
@@ -119,8 +130,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
                   <input type="email" value={form.email} onChange={e => setField('email', e.target.value)} required placeholder="entrenador@club.com" className={FIELD_CLS} />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">Contraseña (mín. 6 car.) *</label>
-                  <input type="password" value={form.password} onChange={e => setField('password', e.target.value)} required minLength={6} placeholder="••••••••" className={FIELD_CLS} />
+                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">Contraseña (mín. 8 car.) *</label>
+                  <input type="password" value={form.password} onChange={e => setField('password', e.target.value)} required minLength={8} placeholder="••••••••" className={FIELD_CLS} />
                 </div>
               </div>
             </div>
@@ -159,22 +170,42 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
               </div>
             </div>
 
-            <label className="flex items-start gap-2.5 text-[11.5px] text-slate-600 leading-relaxed cursor-pointer select-none pt-1">
-              <input type="checkbox" checked={acceptedTerms} onChange={e => setAcceptedTerms(e.target.checked)} className="mt-0.5 accent-[#059669] rounded cursor-pointer shrink-0" />
-              <span>
-                He leído y acepto la{' '}
-                <button type="button" onClick={() => setLegalTab('privacy')} className="text-[#059669] hover:underline font-medium cursor-pointer">Política de Privacidad</button>
-                {' '}y las{' '}
-                <button type="button" onClick={() => setLegalTab('terms')} className="text-[#059669] hover:underline font-medium cursor-pointer">Condiciones de Uso</button>
-                , y confirmo contar con autorización para gestionar datos deportivos de mi equipo.
-              </span>
-            </label>
+            <div className="space-y-3 pt-1">
+              <label className="flex items-start gap-2.5 text-[11.5px] text-slate-600 leading-relaxed cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={acceptedLegal}
+                  onChange={e => setAcceptedLegal(e.target.checked)}
+                  className="mt-0.5 accent-[#059669] rounded cursor-pointer shrink-0"
+                />
+                <span>
+                  He leído y acepto las{' '}
+                  <button type="button" onClick={() => setLegalTab('terms')} className="text-[#059669] hover:underline font-medium cursor-pointer">Condiciones de Uso</button>
+                  , la{' '}
+                  <button type="button" onClick={() => setLegalTab('privacy')} className="text-[#059669] hover:underline font-medium cursor-pointer">Política de Privacidad</button>
+                  {' '}y el{' '}
+                  <button type="button" onClick={() => setLegalTab('dpa')} className="text-[#059669] hover:underline font-medium cursor-pointer">Contrato de Encargo de Tratamiento (DPA Art. 28)</button>.
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 text-[11.5px] text-slate-600 leading-relaxed cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={declaredClubAuth}
+                  onChange={e => setDeclaredClubAuth(e.target.checked)}
+                  className="mt-0.5 accent-[#059669] rounded cursor-pointer shrink-0"
+                />
+                <span>
+                  Declaro bajo mi responsabilidad contar con autorización del club/entidad para gestionar la plantilla y cumplir con el consentimiento parental del Art. 7 LOPDGDD si trato datos de menores de 14 años.
+                </span>
+              </label>
+            </div>
 
             {error && <div className="p-2.5 bg-red-50 border border-red-200 rounded-md text-[12px] text-red-700">{error}</div>}
             {notice && <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md text-[12.5px] text-emerald-800">{notice}</div>}
 
             <div className="space-y-3 pt-1">
-              <button type="submit" disabled={loading || !acceptedTerms} className="w-full h-10 flex justify-center items-center gap-2 px-4 rounded-md text-[13px] font-semibold text-white bg-[#059669] hover:bg-[#047857] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer">
+              <button type="submit" disabled={loading || !acceptedLegal || !declaredClubAuth} className="w-full h-10 flex justify-center items-center gap-2 px-4 rounded-md text-[13px] font-semibold text-white bg-[#059669] hover:bg-[#047857] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer">
                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <><span>Crear mi cuenta gratis</span><ArrowRight className="w-4 h-4" /></>}
               </button>
               <div className="text-center text-[12.5px] text-slate-600">

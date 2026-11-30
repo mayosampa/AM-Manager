@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LayoutTemplate, Plus, Shield, Upload, X } from 'lucide-react';
+import { LayoutTemplate, Plus, Shield, ShieldCheck, Upload, X } from 'lucide-react';
 import { sanitizeImageSrc } from '../../../shared/utils/urlSanitizer';
 
 interface ClubIdentityAndMethodologySectionProps {
@@ -12,6 +12,8 @@ interface ClubIdentityAndMethodologySectionProps {
   onChangeCrestUrl: (v: string) => void;
   defaultFormation: string;
   onChangeDefaultFormation: (v: string) => void;
+  youthPrivacyMode: boolean;
+  onChangeYouthPrivacyMode: (v: boolean) => void;
   customCategories: string[];
   onUpdateCategories: (cats: string[]) => void;
 }
@@ -26,6 +28,8 @@ export const ClubIdentityAndMethodologySection: React.FC<ClubIdentityAndMethodol
   onChangeCrestUrl,
   defaultFormation,
   onChangeDefaultFormation,
+  youthPrivacyMode,
+  onChangeYouthPrivacyMode,
   customCategories,
   onUpdateCategories,
 }) => {
@@ -193,6 +197,30 @@ export const ClubIdentityAndMethodologySection: React.FC<ClubIdentityAndMethodol
                 <Plus className="w-3.5 h-3.5" /> Añadir
               </button>
             </div>
+          </div>
+          <div className="p-3.5 rounded-lg bg-emerald-50/70 border border-emerald-200 flex items-start justify-between gap-4">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <ShieldCheck className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+              <div>
+                <div className="text-[13px] font-semibold text-slate-900">
+                  Modo Fútbol Base (Privacidad Reforzada)
+                </div>
+                <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                  Oculta foto, fecha de nacimiento, altura y peso en las fichas de plantilla para minimizar datos de menores (activado por defecto en Fútbol 7). Fomenta el uso de nombre de pila, apodo o inicial.
+                </p>
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 shrink-0 cursor-pointer select-none pt-0.5">
+              <input
+                type="checkbox"
+                checked={youthPrivacyMode}
+                onChange={e => onChangeYouthPrivacyMode(e.target.checked)}
+                className="w-4 h-4 accent-[#059669] rounded border-slate-300 cursor-pointer"
+              />
+              <span className="text-[12px] font-semibold text-slate-800">
+                {youthPrivacyMode ? 'Activo' : 'Inactivo'}
+              </span>
+            </label>
           </div>
         </div>
       </section>

@@ -3,17 +3,13 @@ import {
   FedGroupOption,
   FedGroupTeamItem,
   FedMatchDayItem,
-  FedPlayerCandidate,
   FedStandingRow,
   FedTeamRef,
   MatchRecord,
-  Player,
-  SancionCompactaUrl,
 } from '../types';
-import { getGroupForPosition } from '../features/squad/domain/positions';
 import { db } from './db';
 import { createRivalTeam, loadAndSyncRivals, rivalsDbKey, clearRivalsCache } from '../features/rivals/services/rivalsService';
-import { normalizeRfafText } from './quintaAmarillaSync';
+import { normalizeRfafText } from '../shared/utils/textNormalize';
 import { DEFAULT_TEMPORADA, PRELOADED_COMPETITIONS, PRELOADED_GROUP_TEAMS } from './fedCatalogData';
 
 /**
@@ -164,43 +160,6 @@ export function areSameRivalClub(clubA?: string, clubB?: string, ownTeamName?: s
   return false;
 }
 
-/**
- * Convierte "GARCÍA PÉREZ, JUAN CARLOS" -> "Juan Carlos García" (Nombre + 1er Apellido en Title Case).
- */
-export function formatearNombreDeportivoDesdeRfaf(rfafName: string): string {
-  const raw = (rfafName || '').trim();
-  if (!raw) return '';
-
-  const toTitleCase = (str: string) =>
-    str
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-      .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(' ');
-
-  if (!raw.includes(',')) {
-    return toTitleCase(raw);
-  }
-
-  const [apellidosPart, nombrePart] = raw.split(',').map(s => s.trim());
-  const nombreClean = toTitleCase(nombrePart || '');
-  const apellidoTokens = (apellidosPart || '').trim().split(/\s+/).filter(Boolean);
-
-  const primerApellidoWords: string[] = [];
-  const particles = new Set(['DE', 'DEL', 'LA', 'LAS', 'LOS', 'SAN', 'SANTA', 'VON', 'VAN']);
-  for (let i = 0; i < apellidoTokens.length; i++) {
-    const upper = apellidoTokens[i].toUpperCase();
-    primerApellidoWords.push(apellidoTokens[i]);
-    if (!particles.has(upper)) {
-      break;
-    }
-  }
-
-  const primerApellidoClean = toTitleCase(primerApellidoWords.join(' '));
-  return [nombreClean, primerApellidoClean].filter(Boolean).join(' ').trim();
-}
-
 import {
   extractFederationUrlParams,
   fetchRfafHtmlDirect,
@@ -218,9 +177,9 @@ export {
 };
 
 /**
- * Extrae la lista de equipos ({ nombre, codigo, fichaUrl }) desde el HTML de NFG_CmpJornada o NFG_VisClasificacion.
+ * Extrae la lista de clubes participantes ({ nombre, codigo }) desde el HTML público de NFG_CmpJornada o NFG_VisClasificacion.
  */
-export function extractTeamsFromFederationHtml(html: string, origin = 'https://www.rfaf.es'): FedTeamRef[] {
+export function extractTeamsFromFederationHtml(html: string): FedTeamRef[] {
   const teams: FedTeamRef[] = [];
   const seenCodes = new Set<string>();
   if (!html) return teams;
@@ -246,7 +205,6 @@ export function extractTeamsFromFederationHtml(html: string, origin = 'https://w
       teams.push({
         nombre,
         codigo,
-        fichaUrl: `${origin}/pnfg/NPcd/NFG_VisEquipos?cod_primaria=1000119&Codigo_Equipo=${codigo}`,
       });
     }
   } catch {
@@ -254,431 +212,6 @@ export function extractTeamsFromFederationHtml(html: string, origin = 'https://w
   }
 
   return teams;
-}
-
-/**
- * Descarga la plantilla oficial de un equipo a partir de CUALQUIER enlace de la competición
- * (NFG_CmpJornada, NFG_VisCalendario_Vis, NFG_VisClasificacion o NFG_VisEquipos).
- * Si el enlace es de jornada/calendario/clasificación, localiza automáticamente el `Codigo_Equipo` del club indicado.
- */
-export async function fetchSquadFromFederationUrl(
-  rawUrl: string,
-  clubName: string,
-  existingPlayers: Player[]
-): Promise<{
-  candidates: FedPlayerCandidate[];
-  detectedTeams: FedTeamRef[];
-  matchedTeam?: FedTeamRef;
-  resolvedTeamUrl?: string;
-}> {
-  const params = extractFederationUrlParams(rawUrl);
-  const origin = params?.origin || 'https://www.rfaf.es';
-
-  // Caso 1: La URL ya contiene Codigo_Equipo o apunta a NFG_VisEquipos
-  if (params?.codigoEquipo) {
-    const directTeamUrl = `${origin}/pnfg/NPcd/NFG_VisEquipos?cod_primaria=1000119&Codigo_Equipo=${params.codigoEquipo}`;
-    const html = await fetchRfafHtmlDirect(directTeamUrl);
-    return {
-      candidates: parseRfafSquadFromHtmlOrText(html, existingPlayers),
-      detectedTeams: [],
-      resolvedTeamUrl: directTeamUrl,
-    };
-  }
-
-  // Caso 2: Es una URL de competición (NFG_CmpJornada / NFG_VisCalendario_Vis / NFG_VisClasificacion)
-  // Descubrimos los equipos del grupo y buscamos nuestro club
-  let html = '';
-  let detectedTeams: FedTeamRef[] = [];
-
-  if (params?.codCompeticion && params?.codGrupo && params?.codTemporada) {
-    const jornadaUrl = resolveJornadaUrl(rawUrl);
-    html = await fetchRfafHtmlDirect(jornadaUrl);
-    detectedTeams = extractTeamsFromFederationHtml(html, origin);
-
-    if (detectedTeams.length === 0) {
-      const standingsHtml = await fetchRfafHtmlDirect(resolveStandingsUrl(rawUrl));
-      detectedTeams = extractTeamsFromFederationHtml(standingsHtml, origin);
-    }
-  } else {
-    html = await fetchRfafHtmlDirect(rawUrl);
-    detectedTeams = extractTeamsFromFederationHtml(html, origin);
-  }
-
-  if (detectedTeams.length > 0) {
-    const matchedTeam =
-      detectedTeams.find(t => clubsMatch(t.nombre, clubName)) || detectedTeams[0];
-    if (matchedTeam?.fichaUrl) {
-      const teamHtml = await fetchRfafHtmlDirect(matchedTeam.fichaUrl);
-      return {
-        candidates: parseRfafSquadFromHtmlOrText(teamHtml, existingPlayers),
-        detectedTeams,
-        matchedTeam,
-        resolvedTeamUrl: matchedTeam.fichaUrl,
-      };
-    }
-  }
-
-  return {
-    candidates: parseRfafSquadFromHtmlOrText(html, existingPlayers),
-    detectedTeams,
-  };
-}
-
-function mapPositionKeyword(rawPos?: string): string {
-  const norm = normalizeRfafText(rawPos);
-  if (!norm) return 'MC';
-  if (norm.includes('PORT') || norm === 'POR' || norm === 'PT') return 'POR';
-  if (norm.includes('LAT') && norm.includes('DER')) return 'LD';
-  if (norm.includes('LAT') && norm.includes('IZQ')) return 'LI';
-  if (norm.includes('DEF') || norm === 'DFC' || norm === 'DF') return 'DFC';
-  if (norm.includes('PIVOTE') || norm === 'MCD') return 'MCD';
-  if (norm.includes('MEDIAPUNTA') || norm === 'MCO' || norm === 'MP') return 'MCO';
-  if (norm.includes('EXT') && norm.includes('DER')) return 'ED';
-  if (norm.includes('EXT') && norm.includes('IZQ')) return 'EI';
-  if (norm.includes('DEL') || norm.includes('ATAC') || norm === 'DC' || norm === 'DL') return 'DC';
-  return 'MC';
-}
-
-function findExistingPlayerForRfafName(
-  rfafName: string,
-  existingPlayers: Player[],
-  usedIds: Set<string>
-): Player | undefined {
-  const normTarget = normalizeRfafText(rfafName);
-  if (!normTarget) return undefined;
-
-  for (const p of existingPlayers) {
-    if (!p || p.isActive === false || usedIds.has(p.id)) continue;
-    if (p.rfafName && normalizeRfafText(p.rfafName) === normTarget) {
-      return p;
-    }
-  }
-
-  const suggestedNorm = normalizeRfafText(formatearNombreDeportivoDesdeRfaf(rfafName));
-  const allTokens = normTarget.split(' ').filter(t => t.length >= 2);
-
-  for (const p of existingPlayers) {
-    if (!p || p.isActive === false || usedIds.has(p.id)) continue;
-    const pNorm = normalizeRfafText(p.name);
-    if (!pNorm) continue;
-    if (pNorm === suggestedNorm || pNorm === normTarget) {
-      return p;
-    }
-    const pTokens = pNorm.split(' ').filter(t => t.length >= 2);
-    if (pTokens.length >= 2 && pTokens.every(t => allTokens.includes(t))) {
-      return p;
-    }
-  }
-
-  return undefined;
-}
-
-/**
- * Extrae candidatos de plantilla desde HTML (NFG_VisEquipos) o texto pegado (listado de actas / plantilla),
- * cruzándolos con los jugadores actuales del equipo.
- */
-export function parseRfafSquadFromHtmlOrText(
-  rawInput: string,
-  existingPlayers: Player[]
-): FedPlayerCandidate[] {
-  const extracted: { rfafName: string; number?: number; position?: string }[] = [];
-  const seenNames = new Set<string>();
-
-  const pushCandidate = (rawName: string, number?: number, pos?: string) => {
-    const cleaned = rawName
-      .replace(/^\d+[\s.\-|)]+/, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .toUpperCase();
-    const norm = normalizeRfafText(cleaned);
-    if (!norm || norm.length < 4 || seenNames.has(norm)) return;
-    const badHeaders = [
-      'NOMBRE',
-      'JUGADOR',
-      'JUGADORES',
-      'APELLIDOS',
-      'POSICION',
-      'DORSAL',
-      'LICENCIA',
-      'EDAD',
-      'TARJETAS',
-      'PARTIDOS',
-      'ENTRENADOR',
-      'DELEGADO',
-      'TECNICOS',
-      'DELEGADOS',
-      'AUXILIARES',
-    ];
-    if (badHeaders.includes(norm)) return;
-    seenNames.add(norm);
-    extracted.push({ rfafName: cleaned, number, position: pos });
-  };
-
-  const trimmed = (rawInput || '').trim();
-  if (trimmed.includes('<table') || trimmed.includes('<tr') || trimmed.includes('<a')) {
-    try {
-      const doc = new DOMParser().parseFromString(trimmed, 'text/html');
-      const tables = Array.from(doc.querySelectorAll('table'));
-
-      // En NFG_VisEquipos hay una tabla específica con cabecera "Jugadores (N)" y otras para "Técnicos", "Delegados", "Auxiliares"
-      const jugadoresTables = tables.filter(tbl => {
-        const thText = Array.from(tbl.querySelectorAll('th'))
-          .map(th => normalizeRfafText(th.textContent || ''))
-          .join(' ');
-        return thText.includes('JUGADOR');
-      });
-
-      const targetTables = jugadoresTables.length > 0 ? jugadoresTables : tables;
-
-      for (const tbl of targetTables) {
-        const thText = Array.from(tbl.querySelectorAll('th'))
-          .map(th => normalizeRfafText(th.textContent || ''))
-          .join(' ');
-        if (
-          jugadoresTables.length === 0 &&
-          (thText.includes('TECNICO') || thText.includes('DELEGADO') || thText.includes('AUXILIAR'))
-        ) {
-          continue;
-        }
-
-        const rows = Array.from(tbl.querySelectorAll('tr'));
-        for (const tr of rows) {
-          const cells = Array.from(tr.querySelectorAll('td')).map(c =>
-            (c.textContent || '').replace(/\s+/g, ' ').trim()
-          );
-          const nameCell = cells.find(c =>
-            /^[A-ZÁÉÍÓÚÑÜa-záéíóúñü\s\-'.]{2,},\s*[A-ZÁÉÍÓÚÑÜa-záéíóúñü\s\-'.]{2,}$/i.test(c)
-          );
-          if (nameCell) {
-            const numCell = cells.find(c => /^\d{1,2}$/.test(c));
-            const posCell = cells.find(c => /(portero|defensa|medio|centrocampista|delantero)/i.test(c));
-            pushCandidate(nameCell, numCell ? Number(numCell) : undefined, posCell);
-          }
-        }
-      }
-    } catch {
-      // fallback a texto plano
-    }
-  }
-
-  if (extracted.length === 0 && trimmed) {
-    const lines = trimmed.split(/\r?\n/);
-    for (const line of lines) {
-      const cleanLine = line.replace(/\t+/g, ' | ').trim();
-      if (!cleanLine) continue;
-
-      const rfafRegex = /([A-ZÁÉÍÓÚÑÜa-záéíóúñü][A-ZÁÉÍÓÚÑÜa-záéíóúñü\s\-'.]{1,},\s*[A-ZÁÉÍÓÚÑÜa-záéíóúñü][A-ZÁÉÍÓÚÑÜa-záéíóúñü\s\-'.]{1,})/;
-      const match = cleanLine.match(rfafRegex);
-      if (match) {
-        const numMatch = cleanLine.match(/(?:^|\|\s*)(\d{1,2})(?:\s*\||\s+|-)/);
-        const posMatch = cleanLine.match(
-          /\b(POR|DFC|LD|LI|MCD|MC|MCO|ED|EI|DC|Portero|Defensa|Medio|Centrocampista|Delantero)\b/i
-        );
-        pushCandidate(
-          match[1],
-          numMatch ? Number(numMatch[1]) : undefined,
-          posMatch ? posMatch[1] : undefined
-        );
-      } else if (/^(?:\d{1,2}[\s.\-|)]+)?[A-ZÁÉÍÓÚÑÜa-záéíóúñü\s]{4,}$/.test(cleanLine)) {
-        const numPrefix = cleanLine.match(/^(\d{1,2})[\s.\-|)]+(.*)$/);
-        if (numPrefix) {
-          pushCandidate(numPrefix[2], Number(numPrefix[1]));
-        } else {
-          pushCandidate(cleanLine);
-        }
-      }
-    }
-  }
-
-  return buildCandidateList(extracted, existingPlayers);
-}
-
-/**
- * Construye candidatos iniciales a partir de los jugadores que ya tienen nombre de acta vinculado o sanciones pendientes de QuintaAmarilla.
- */
-export function buildCandidatesFromCurrentTeam(
-  existingPlayers: Player[],
-  unmatchedSanciones: SancionCompactaUrl[] = []
-): FedPlayerCandidate[] {
-  const seed: { rfafName: string; number?: number; position?: string }[] = [];
-  const seen = new Set<string>();
-
-  for (const p of existingPlayers || []) {
-    if (!p || p.isActive === false) continue;
-    if (p.rfafName) {
-      const norm = normalizeRfafText(p.rfafName);
-      if (norm && !seen.has(norm)) {
-        seen.add(norm);
-        seed.push({ rfafName: p.rfafName, number: p.number, position: p.position });
-      }
-    }
-  }
-
-  for (const s of unmatchedSanciones || []) {
-    if (!s?.j) continue;
-    const norm = normalizeRfafText(s.j);
-    if (norm && !seen.has(norm)) {
-      seen.add(norm);
-      seed.push({ rfafName: s.j });
-    }
-  }
-
-  return buildCandidateList(seed, existingPlayers);
-}
-
-function buildCandidateList(
-  items: { rfafName: string; number?: number; position?: string }[],
-  existingPlayers: Player[]
-): FedPlayerCandidate[] {
-  const usedPlayerIds = new Set<string>();
-  const usedNumbers = new Set<number>(
-    (existingPlayers || []).filter(p => p && p.isActive !== false).map(p => p.number)
-  );
-
-  const nextFreeNumber = (): number => {
-    for (let n = 1; n <= 99; n++) {
-      if (!usedNumbers.has(n)) {
-        usedNumbers.add(n);
-        return n;
-      }
-    }
-    return 0;
-  };
-
-  return items.map((item, idx) => {
-    const matched = findExistingPlayerForRfafName(item.rfafName, existingPlayers, usedPlayerIds);
-    if (matched) {
-      usedPlayerIds.add(matched.id);
-    }
-
-    const suggestedName = matched?.name || formatearNombreDeportivoDesdeRfaf(item.rfafName);
-    const number =
-      typeof item.number === 'number' && item.number >= 0 && item.number <= 99
-        ? item.number
-        : matched
-        ? matched.number
-        : nextFreeNumber();
-    const position = matched?.position || mapPositionKeyword(item.position);
-
-    return {
-      id: `fed_cand_${idx}_${Math.random().toString(36).slice(2, 7)}`,
-      rfafName: item.rfafName,
-      suggestedName,
-      number,
-      position,
-      matchedPlayerId: matched?.id,
-      matchedPlayerName: matched?.name,
-      selected: true,
-    };
-  });
-}
-
-/**
- * Aplica los candidatos validados por el entrenador sobre la plantilla activa del equipo.
- */
-export function aplicarCandidatosValidadosAPlantilla(
-  existingPlayers: Player[],
-  candidates: FedPlayerCandidate[],
-  unmatchedSanciones: SancionCompactaUrl[] = []
-): {
-  updatedPlayers: Player[];
-  remainingUnmatched: SancionCompactaUrl[];
-  addedCount: number;
-  linkedCount: number;
-} {
-  const selected = (candidates || []).filter(c => c.selected && c.rfafName.trim() && c.suggestedName.trim());
-  const nextPlayers: Player[] = [...(existingPlayers || [])];
-  let addedCount = 0;
-  let linkedCount = 0;
-
-  const sancionesByNorm = new Map<string, SancionCompactaUrl>();
-  for (const s of unmatchedSanciones || []) {
-    const k = normalizeRfafText(s.j);
-    if (k) sancionesByNorm.set(k, s);
-  }
-
-  const resolvedNorms = new Set<string>();
-
-  for (const cand of selected) {
-    const pos = cand.position || 'MC';
-    const posGroup = getGroupForPosition(pos) || 'Medios';
-    const normRfaf = normalizeRfafText(cand.rfafName);
-    const pendingSancion = sancionesByNorm.get(normRfaf);
-
-    if (cand.matchedPlayerId) {
-      const idx = nextPlayers.findIndex(p => p && p.id === cand.matchedPlayerId);
-      if (idx !== -1) {
-        const prev = nextPlayers[idx];
-        nextPlayers[idx] = {
-          ...prev,
-          name: cand.suggestedName.trim(),
-          number: Number.isInteger(cand.number) ? cand.number : prev.number,
-          position: pos,
-          positionGroup: posGroup,
-          rfafName: cand.rfafName.trim(),
-          ...(pendingSancion
-            ? {
-                rfafCycleCards: pendingSancion.ciclo,
-                isSuspended: pendingSancion.sanc === 1,
-                suspensionReason:
-                  pendingSancion.sanc === 1
-                    ? pendingSancion.det || `${pendingSancion.mot} (Art. ${pendingSancion.art})`
-                    : undefined,
-                isCarriedOverSuspension: pendingSancion.arr === 1,
-              }
-            : {}),
-        };
-        linkedCount++;
-        if (normRfaf) resolvedNorms.add(normRfaf);
-        continue;
-      }
-    }
-
-    const newPlayer: Player = {
-      id: Math.random().toString(36).slice(2, 11),
-      number: Number.isInteger(cand.number) && cand.number >= 0 && cand.number <= 99 ? cand.number : 0,
-      name: cand.suggestedName.trim(),
-      position: pos,
-      positionGroup: posGroup,
-      status: 'available',
-      isActive: true,
-      rfafName: cand.rfafName.trim(),
-      rfafCycleCards: pendingSancion?.ciclo ?? 0,
-      isSuspended: pendingSancion?.sanc === 1,
-      suspensionReason:
-        pendingSancion?.sanc === 1
-          ? pendingSancion.det || `${pendingSancion.mot} (Art. ${pendingSancion.art})`
-          : undefined,
-      isCarriedOverSuspension: pendingSancion?.arr === 1,
-      height: '178 cm',
-      foot: 'Derecho',
-      stats: {
-        matchesPlayed: 0,
-        minutesPlayed: 0,
-        goals: 0,
-        assists: 0,
-        yellowCards: 0,
-        redCards: 0,
-      },
-      attendance: { trainingPercentage: 100, matchPercentage: 100 },
-      evaluations: [],
-      notes: '',
-    };
-    nextPlayers.push(newPlayer);
-    addedCount++;
-    if (normRfaf) resolvedNorms.add(normRfaf);
-  }
-
-  const remainingUnmatched = (unmatchedSanciones || []).filter(
-    s => !resolvedNorms.has(normalizeRfafText(s.j))
-  );
-
-  return {
-    updatedPlayers: nextPlayers,
-    remainingUnmatched,
-    addedCount,
-    linkedCount,
-  };
 }
 
 /**
@@ -1948,17 +1481,10 @@ export interface SyncAllCompetitionParams {
   officialTeamName: string;
   competitionName: string;
   groupName: string;
-  existingPlayers: Player[];
-  unmatchedSanciones?: SancionCompactaUrl[];
   homeStadium?: string;
 }
 
 export interface SyncAllCompetitionResult {
-  candidates: FedPlayerCandidate[];
-  updatedPlayers: Player[];
-  remainingUnmatched: SancionCompactaUrl[];
-  addedPlayersCount: number;
-  linkedPlayersCount: number;
   matches: FedMatchDayItem[];
   detectedClubs: string[];
   importedMatchesCount: number;
@@ -1970,8 +1496,8 @@ export interface SyncAllCompetitionResult {
 }
 
 /**
- * Sincroniza en 1 clic Plantilla, Calendario Completo/Rivales y Clasificación a partir de
- * los selectores de Competición, Grupo y Equipo (sin necesidad de pegar URLs).
+ * Sincroniza en 1 clic Calendario Completo, Clubes Rivales y Clasificación oficial a partir de
+ * los selectores de Competición, Grupo y Equipo (exclusivamente datos públicos de clubes, sin fichas de personas).
  */
 export async function syncAllCompetitionData(
   params: SyncAllCompetitionParams
@@ -1985,8 +1511,6 @@ export async function syncAllCompetitionData(
     officialTeamName,
     competitionName,
     groupName,
-    existingPlayers,
-    unmatchedSanciones = [],
     homeStadium,
   } = params;
 
@@ -1994,7 +1518,7 @@ export async function syncAllCompetitionData(
   const calendarUrl = `https://www.rfaf.es/pnfg/NPcd/NFG_VisCalendario_Vis?cod_primaria=1000120&codtemporada=${encodeURIComponent(codTemporada)}&codcompeticion=${encodeURIComponent(codCompeticion)}&codgrupo=${encodeURIComponent(codGrupo)}&CodJornada=1`;
   const standingsUrl = `https://www.rfaf.es/pnfg/NPcd/NFG_VisClasificacion?cod_primaria=1000120&codcompeticion=${encodeURIComponent(codCompeticion)}&codgrupo=${encodeURIComponent(codGrupo)}&codtemporada=${encodeURIComponent(codTemporada)}`;
 
-  // Resolver codigoEquipo si aún no lo teníamos
+  // Resolver codigoEquipo si aún no lo teníamos (solo identificador del club)
   let resolvedCodigoEquipo = codigoEquipo;
   if (!resolvedCodigoEquipo) {
     const groupTeams = await fetchTeamsInGroup(codTemporada, codCompeticion, codGrupo);
@@ -2004,36 +1528,12 @@ export async function syncAllCompetitionData(
     }
   }
 
-  const squadSourceUrl = resolvedCodigoEquipo
-    ? `https://www.rfaf.es/pnfg/NPcd/NFG_VisEquipos?cod_primaria=1000119&Codigo_Equipo=${encodeURIComponent(resolvedCodigoEquipo)}`
-    : jornadaUrl;
-
-  const [squadRes, calRes, stRes] = await Promise.allSettled([
-    fetchSquadFromFederationUrl(squadSourceUrl, officialTeamName, existingPlayers),
+  const [calRes, stRes] = await Promise.allSettled([
     fetchRfafHtmlDirect(calendarUrl),
     fetchRfafHtmlDirect(standingsUrl),
   ]);
 
-  // 1. Procesar Plantilla
-  let candidates: FedPlayerCandidate[] = [];
-  let updatedPlayers: Player[] = existingPlayers;
-  let remainingUnmatched: SancionCompactaUrl[] = unmatchedSanciones;
-  let addedPlayersCount = 0;
-  let linkedPlayersCount = 0;
-
-  if (squadRes.status === 'fulfilled' && squadRes.value.candidates.length > 0) {
-    candidates = squadRes.value.candidates;
-    if (!resolvedCodigoEquipo && squadRes.value.matchedTeam?.codigo) {
-      resolvedCodigoEquipo = squadRes.value.matchedTeam.codigo;
-    }
-    const applied = aplicarCandidatosValidadosAPlantilla(existingPlayers, candidates, unmatchedSanciones);
-    updatedPlayers = applied.updatedPlayers;
-    remainingUnmatched = applied.remainingUnmatched;
-    addedPlayersCount = applied.addedCount;
-    linkedPlayersCount = applied.linkedCount;
-  }
-
-  // 2. Procesar Calendario y Rivales
+  // 1. Procesar Calendario y Clubes Rivales
   let matches: FedMatchDayItem[] = [];
   let detectedClubs: string[] = [];
   let importedMatchesCount = 0;
@@ -2061,7 +1561,7 @@ export async function syncAllCompetitionData(
     }
   }
 
-  // 3. Procesar Clasificación
+  // 2. Procesar Clasificación
   let standings: FedStandingRow[] = [];
   if (stRes.status === 'fulfilled' && stRes.value) {
     standings = parseRfafStandingsFromHtmlOrText(stRes.value);
@@ -2070,16 +1570,11 @@ export async function syncAllCompetitionData(
     }
   }
 
-  if (candidates.length === 0 && matches.length === 0 && standings.length === 0) {
+  if (matches.length === 0 && standings.length === 0) {
     throw new Error('No se pudieron descargar datos del grupo seleccionado. Comprueba tu conexión e inténtalo de nuevo.');
   }
 
   return {
-    candidates,
-    updatedPlayers,
-    remainingUnmatched,
-    addedPlayersCount,
-    linkedPlayersCount,
     matches,
     detectedClubs,
     importedMatchesCount,

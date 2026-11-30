@@ -49,7 +49,7 @@ export function MatchDashboard({ onNavigate }: MatchDashboardProps) {
   );
 
   const [scoutingModal, setScoutingModal] = useState<{ open: boolean; rivalName?: string }>({ open: false });
-  const [rfafModal, setRfafModal] = useState<{ open: boolean; tab?: 'squad' | 'calendar' | 'standings' }>({ open: false });
+  const [rfafModal, setRfafModal] = useState<{ open: boolean; tab?: 'calendar' | 'standings' }>({ open: false });
   const [isAdHoc, setIsAdHoc] = useState(false);
 
   // Background fetch to sync with Supabase and heal plan if needed
@@ -140,20 +140,6 @@ export function MatchDashboard({ onNavigate }: MatchDashboardProps) {
       // ignore
     }
   }, [allUnplayed]);
-
-  // Si venimos redirigidos desde QuintaAmarilla (?qa_payload=...), abrir directamente la vista de Convocatoria (PreMatch)
-  useEffect(() => {
-    try {
-      const rawFlag = sessionStorage.getItem('am_open_callup_validator');
-      if (rawFlag) {
-        sessionStorage.removeItem('am_open_callup_validator');
-        setIsAdHoc(!upcomingMatch);
-        setPhase('callup');
-      }
-    } catch {
-      // ignore
-    }
-  }, [upcomingMatch]);
 
   useEffect(() => {
     if (phase === 'callup') {
@@ -333,7 +319,7 @@ export function MatchDashboard({ onNavigate }: MatchDashboardProps) {
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
             <div className="text-[11px]">
               <div className="font-semibold text-emerald-300">
-                🛡️ Control de Sanciones Oficial {teamSettings?.rfafLink?.clubRfaf ? `· ${teamSettings.rfafLink.clubRfaf}` : ''}
+                🛡️ Control de Sanciones {teamSettings?.rfafLink?.clubRfaf ? `· ${teamSettings.rfafLink.clubRfaf}` : ''}
               </div>
               <div className="text-[#A1A1AA] font-mono text-[10px]">
                 {suspendedPlayers.length > 0 ? (
@@ -343,11 +329,6 @@ export function MatchDashboard({ onNavigate }: MatchDashboardProps) {
                   </span>
                 ) : (
                   '0 sancionados'
-                )}
-                {teamSettings?.rfafLink?.unmatchedSanciones && teamSettings.rfafLink.unmatchedSanciones.length > 0 && (
-                  <span className="text-amber-400 ml-2">
-                    · {teamSettings.rfafLink.unmatchedSanciones.length} por vincular
-                  </span>
                 )}
               </div>
             </div>
@@ -595,7 +576,7 @@ export function MatchDashboard({ onNavigate }: MatchDashboardProps) {
       <RfafSyncModal
         isOpen={rfafModal.open}
         onClose={() => setRfafModal({ open: false })}
-        initialTab={rfafModal.tab || 'squad'}
+        initialTab={rfafModal.tab || 'calendar'}
         onCalendarUpdated={() => {
           db.getSeasonPlan(activeTeam?.id)
             .then(plan => setRawPlan(plan || {}))

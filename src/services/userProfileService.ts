@@ -42,6 +42,10 @@ export interface CoachProfilePayload {
   province: string;
   acceptedTermsAt?: string | null;
   termsVersion?: string | null;
+  clubAuthorizationDeclared?: boolean;
+  minorsConsentDeclared?: boolean;
+  dpaVersion?: string | null;
+  dpaAcceptedAt?: string | null;
 }
 
 const VALID_ROLES = new Set<string>(COACH_ROLE_OPTIONS.map(o => o.value));
@@ -71,33 +75,51 @@ export function extractCoachProfileFromAuthUser(user: User): CoachProfilePayload
     province: String(meta.province || '').trim(),
     acceptedTermsAt: meta.accepted_terms_at || null,
     termsVersion: meta.terms_version || null,
+    clubAuthorizationDeclared: Boolean(meta.club_authorization_declared),
+    minorsConsentDeclared: Boolean(meta.minors_consent_declared),
+    dpaVersion: meta.dpa_version || null,
+    dpaAcceptedAt: meta.dpa_accepted_at || null,
   };
 }
 
 /**
- * Sincroniza silenciosamente `user_profiles` en Supabase a partir de `user.user_metadata`.
- * Envuelto en try/catch para no bloquear nunca el flujo si la migración SQL aún no se ha aplicado.
+ * Sincroniza `user_profiles` en Supabase a partir de `user.user_metadata`.
+ * Si las nuevas columnas de auditoría aún no existen antes de ejecutar el SQL de migración,
+ * realiza fallback limpio con las columnas base registrando una advertencia.
  */
 export async function syncUserProfileFromAuthUser(user: User | null | undefined): Promise<void> {
   if (!user?.id) return;
   try {
     const profile = extractCoachProfileFromAuthUser(user);
-    await supabase.from('user_profiles').upsert(
+    const baseRow = {
+      id: profile.id,
+      email: profile.email || null,
+      full_name: profile.fullName,
+      birth_year: profile.birthYear,
+      club_name: profile.clubName,
+      coach_role: profile.coachRole,
+      main_category: profile.mainCategory,
+      province: profile.province,
+      accepted_terms_at: profile.acceptedTermsAt || null,
+      terms_version: profile.termsVersion || null,
+      updated_at: new Date().toISOString(),
+    };
+
+    const { error } = await supabase.from('user_profiles').upsert(
       {
-        id: profile.id,
-        email: profile.email || null,
-        full_name: profile.fullName,
-        birth_year: profile.birthYear,
-        club_name: profile.clubName,
-        coach_role: profile.coachRole,
-        main_category: profile.mainCategory,
-        province: profile.province,
-        accepted_terms_at: profile.acceptedTermsAt || null,
-        terms_version: profile.termsVersion || null,
-        updated_at: new Date().toISOString(),
+        ...baseRow,
+        club_authorization_declared: Boolean(profile.clubAuthorizationDeclared),
+        minors_consent_declared: Boolean(profile.minorsConsentDeclared),
+        dpa_version: profile.dpaVersion || null,
+        dpa_accepted_at: profile.dpaAcceptedAt || null,
       },
       { onConflict: 'id' }
     );
+
+    if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+      console.warn('[userProfileService] Columnas de auditoría DPA pendientes de migración SQL; guardando perfil base.');
+      await supabase.from('user_profiles').upsert(baseRow, { onConflict: 'id' });
+    }
   } catch {
     // Fallback silencioso si la tabla user_profiles aún no existe o está offline
   }
@@ -128,6 +150,10 @@ export async function loadCurrentCoachProfile(): Promise<CoachProfilePayload | n
         province: row.province ?? fromMeta.province,
         acceptedTermsAt: row.accepted_terms_at ?? fromMeta.acceptedTermsAt,
         termsVersion: row.terms_version ?? fromMeta.termsVersion,
+        clubAuthorizationDeclared: row.club_authorization_declared ?? fromMeta.clubAuthorizationDeclared,
+        minorsConsentDeclared: row.minors_consent_declared ?? fromMeta.minorsConsentDeclared,
+        dpaVersion: row.dpa_version ?? fromMeta.dpaVersion,
+        dpaAcceptedAt: row.dpa_accepted_at ?? fromMeta.dpaAcceptedAt,
       };
     }
 

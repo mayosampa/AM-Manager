@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { PositionGroup, Player } from '../types';
-import { Search, Edit2, Activity, Plus, Trash2, X, Users, Archive, Printer, Loader2, Filter, Camera, Upload } from 'lucide-react';
+import { Search, Edit2, Activity, Plus, Trash2, X, Users, Archive, Printer, Loader2, Filter, Camera, Upload, FileSpreadsheet, ShieldCheck } from 'lucide-react';
 import { useTeam } from '../context/TeamContext';
 import { useTeamStats } from '../hooks/useTeamStats';
 import { isActiveRoster, isCallable, getAvailabilityInfo } from '../features/squad/domain/availability';
@@ -8,7 +8,7 @@ import { POSITION_CATALOG, LINE_GROUPS, getGroupForPosition, getPlayerLine, isCa
 import { formatAge, isValidBirthDate } from '../features/squad/domain/age';
 import { resolveCrestForPdf } from '../shared/services/crestImage';
 import { downloadRosterPdf } from '../features/squad/services/rosterPdf';
-import { RfafSyncModal } from '../features/rfaf/components/RfafSyncModal';
+import { RosterImportModal } from '../features/squad/components/RosterImportModal';
 
 function AvailabilityIndicator({ player }: { player: Player }) {
   const info = getAvailabilityInfo(player);
@@ -33,7 +33,7 @@ function AvailabilityIndicator({ player }: { player: Player }) {
 }
 
 export function TeamManagement() {
-  const { activeTeam, updateTeamPlayers, teamSettings } = useTeam();
+  const { activeTeam, updateTeamPlayers, teamSettings, updateTeamSettings } = useTeam();
   const teamStats = useTeamStats();
   const [showPlayerModal, setShowPlayerModal] = useState(false);
   const [playerForm, setPlayerForm] = useState<Partial<Player>>({});
@@ -47,7 +47,9 @@ export function TeamManagement() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>('');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
-  const [showRfafModal, setShowRfafModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
+
+  const isYouthPrivacyMode = teamSettings?.youthPrivacyMode ?? (activeTeam?.modality === 'F7');
 
   const players = (activeTeam?.players || []).filter(Boolean);
   const crestUrl = activeTeam?.crestUrl || teamSettings?.crestUrl;
@@ -394,11 +396,25 @@ export function TeamManagement() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowRfafModal(true)}
+                onClick={() => setShowImportModal(true)}
                 className="h-8 px-2.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 rounded-md hover:bg-emerald-500/25 transition-colors flex items-center justify-center gap-1.5 text-[12px] font-semibold cursor-pointer whitespace-nowrap"
-                title="Sincronizar y validar fichas de la plantilla oficial"
+                title="Importar plantilla propia desde CSV o Excel"
               >
-                <span>🔄 Sincronizar Plantilla Oficial</span>
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Importar Plantilla (CSV / Excel)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => updateTeamSettings({ youthPrivacyMode: !isYouthPrivacyMode })}
+                className={`h-8 px-2.5 rounded-md border text-[11px] font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                  isYouthPrivacyMode
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                    : 'bg-[#0A0A0A] border-[#1F1F1F] text-[#A1A1AA] hover:text-[#EDEDED]'
+                }`}
+                title="Oculta foto, fecha de nacimiento y antropometría para proteger a menores"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Fútbol Base: {isYouthPrivacyMode ? 'ON' : 'OFF'}</span>
               </button>
               <button
                 onClick={generatePDF}
@@ -617,16 +633,20 @@ export function TeamManagement() {
                         )}
                       </h2>
                       <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-                        <span className="px-2 py-0.5 bg-[#111111] border border-[#222222] rounded text-[#A1A1AA]">
-                          {formatAge(selectedPlayer.birthDate)}
-                        </span>
-                        <span className="px-2 py-0.5 bg-[#111111] border border-[#222222] rounded text-[#A1A1AA]">
-                          {selectedPlayer.height || '—'}
-                        </span>
-                        {selectedPlayer.weight && (
-                          <span className="px-2 py-0.5 bg-[#111111] border border-[#222222] rounded text-[#A1A1AA]">
-                            {selectedPlayer.weight} kg
-                          </span>
+                        {!isYouthPrivacyMode && (
+                          <>
+                            <span className="px-2 py-0.5 bg-[#111111] border border-[#222222] rounded text-[#A1A1AA]">
+                              {formatAge(selectedPlayer.birthDate)}
+                            </span>
+                            <span className="px-2 py-0.5 bg-[#111111] border border-[#222222] rounded text-[#A1A1AA]">
+                              {selectedPlayer.height || '—'}
+                            </span>
+                            {selectedPlayer.weight && (
+                              <span className="px-2 py-0.5 bg-[#111111] border border-[#222222] rounded text-[#A1A1AA]">
+                                {selectedPlayer.weight} kg
+                              </span>
+                            )}
+                          </>
                         )}
                         <span className="px-2 py-0.5 bg-[#111111] border border-[#222222] rounded text-[#A1A1AA]">
                           {selectedPlayer.foot || 'Diestro'}
@@ -843,14 +863,14 @@ export function TeamManagement() {
 
                 {/* Observaciones Generales */}
                 <h3 className="text-[11px] font-medium uppercase tracking-[0.06em] text-[#737373] mb-2">
-                  Observaciones Médicas y Tácticas
+                  Observaciones Tácticas y Deportivas
                 </h3>
                 <textarea
                   value={notesDraft}
                   onChange={(e) => setNotesDraft(e.target.value)}
                   onBlur={saveNotes}
                   className="w-full bg-[#050505] border border-[#262626] rounded-md p-3 text-[12px] text-[#EDEDED] placeholder:text-[#525252] focus:outline-none focus:border-[#525252] min-h-[90px] resize-none"
-                  placeholder="Alergias, perfil táctico, molestias físicas..."
+                  placeholder="Anota perfil táctico o consignas deportivas. No introduzcas diagnósticos médicos, alergias ni datos clínicos; usa solo el estado de disponibilidad."
                 />
               </>
             ) : (
@@ -876,67 +896,69 @@ export function TeamManagement() {
               {isEditingPlayer ? 'Editar Ficha de Jugador' : 'Nuevo Jugador'}
             </h2>
             <div className="space-y-3.5">
-              {/* Foto del Jugador (200x200 optimizada) */}
-              <div className="flex items-center gap-4 p-3 rounded-lg bg-[#050505] border border-[#1F1F1F]">
-                <div className="w-14 h-14 rounded-full overflow-hidden bg-[#111111] border border-[#2A2A2A] flex items-center justify-center shrink-0">
-                  {playerForm.photoUrl || playerForm.avatar ? (
-                    <img
-                      src={playerForm.photoUrl || playerForm.avatar}
-                      alt={playerForm.name || 'Jugador'}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <Camera className="w-5 h-5 text-[#666666]" />
-                  )}
+              {isYouthPrivacyMode ? (
+                <div className="p-2.5 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-300 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>
+                    Modo Fútbol Base activo: foto, fecha de nacimiento y datos antropométricos ocultos por minimización de menores.
+                  </span>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <label className="text-[11px] font-medium text-[#EDEDED] block mb-1">
-                    Foto de Cara del Jugador
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="h-7 px-2.5 bg-[#141414] hover:bg-[#1F1F1F] border border-[#2A2A2A] text-[#EDEDED] rounded-md text-[11px] font-medium cursor-pointer flex items-center gap-1.5 transition-colors">
-                      <Upload className="w-3 h-3 text-[#888888]" />
-                      <span>{playerForm.photoUrl || playerForm.avatar ? 'Cambiar Foto' : 'Subir Foto'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePlayerPhotoUpload}
-                        className="hidden"
+              ) : (
+                <div className="flex items-center gap-4 p-3 rounded-lg bg-[#050505] border border-[#1F1F1F]">
+                  <div className="w-14 h-14 rounded-full overflow-hidden bg-[#111111] border border-[#2A2A2A] flex items-center justify-center shrink-0">
+                    {playerForm.photoUrl || playerForm.avatar ? (
+                      <img
+                        src={playerForm.photoUrl || playerForm.avatar}
+                        alt={playerForm.name || 'Jugador'}
+                        className="w-full h-full object-cover"
                       />
-                    </label>
-                    {(playerForm.photoUrl || playerForm.avatar) && (
-                      <button
-                        type="button"
-                        onClick={() => setPlayerForm({ ...playerForm, photoUrl: undefined, avatar: undefined })}
-                        className="h-7 px-2.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 rounded-md text-[11px] font-medium transition-colors"
-                      >
-                        Quitar
-                      </button>
+                    ) : (
+                      <Camera className="w-5 h-5 text-[#666666]" />
                     )}
                   </div>
+                  <div className="flex-1 min-w-0">
+                    <label className="text-[11px] font-medium text-[#EDEDED] block mb-1">
+                      Foto de Cara del Jugador
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="h-7 px-2.5 bg-[#141414] hover:bg-[#1F1F1F] border border-[#2A2A2A] text-[#EDEDED] rounded-md text-[11px] font-medium cursor-pointer flex items-center gap-1.5 transition-colors">
+                        <Upload className="w-3 h-3 text-[#888888]" />
+                        <span>{playerForm.photoUrl || playerForm.avatar ? 'Cambiar Foto' : 'Subir Foto'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handlePlayerPhotoUpload}
+                          className="hidden"
+                        />
+                      </label>
+                      {(playerForm.photoUrl || playerForm.avatar) && (
+                        <button
+                          type="button"
+                          onClick={() => setPlayerForm({ ...playerForm, photoUrl: undefined, avatar: undefined })}
+                          className="h-7 px-2.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-400 rounded-md text-[11px] font-medium transition-colors"
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div>
-                <label className="text-[11px] font-medium text-[#888888] block mb-1">Nombre Deportivo</label>
+                <label className="text-[11px] font-medium text-[#888888] block mb-1">
+                  Nombre o Apodo (ej. Dani, J. Pérez)
+                </label>
                 <input
                   type="text"
                   value={playerForm.name || ''}
                   onChange={e => setPlayerForm({ ...playerForm, name: e.target.value })}
+                  placeholder="Ej. Dani o J. Pérez"
                   className="w-full h-9 bg-[#050505] border border-[#262626] rounded-md px-3 text-[13px] text-[#EDEDED] focus:border-[#525252] focus:outline-none"
                 />
-              </div>
-              <div>
-                <label className="text-[11px] font-medium text-[#888888] block mb-1">
-                  Nombre Oficial en Acta (Opcional · QuintaAmarilla)
-                </label>
-                <input
-                  type="text"
-                  value={playerForm.rfafName || ''}
-                  onChange={e => setPlayerForm({ ...playerForm, rfafName: e.target.value || undefined })}
-                  placeholder="APELLIDO1 APELLIDO2, NOMBRE"
-                  className="w-full h-9 bg-[#050505] border border-[#262626] rounded-md px-3 text-[12px] font-mono text-[#EDEDED] placeholder:text-[#444444] focus:border-[#525252] focus:outline-none"
-                />
+                <p className="text-[10px] text-[#737373] mt-1">
+                  En categorías de fútbol base se recomienda usar solo nombre de pila, apodo o inicial.
+                </p>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1012,16 +1034,18 @@ export function TeamManagement() {
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-medium text-[#888888] block mb-1">Fecha Nacimiento</label>
-                  <input
-                    type="date"
-                    value={playerForm.birthDate || ''}
-                    onChange={e => setPlayerForm({ ...playerForm, birthDate: e.target.value })}
-                    className="w-full h-9 bg-[#050505] border border-[#262626] rounded-md px-2.5 text-[12px] text-[#EDEDED] focus:border-[#525252] focus:outline-none"
-                  />
-                </div>
+              <div className={`grid ${isYouthPrivacyMode ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
+                {!isYouthPrivacyMode && (
+                  <div>
+                    <label className="text-[11px] font-medium text-[#888888] block mb-1">Fecha Nacimiento</label>
+                    <input
+                      type="date"
+                      value={playerForm.birthDate || ''}
+                      onChange={e => setPlayerForm({ ...playerForm, birthDate: e.target.value })}
+                      className="w-full h-9 bg-[#050505] border border-[#262626] rounded-md px-2.5 text-[12px] text-[#EDEDED] focus:border-[#525252] focus:outline-none"
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="text-[11px] font-medium text-[#888888] block mb-1">Pierna Dominante</label>
                   <select
@@ -1035,28 +1059,30 @@ export function TeamManagement() {
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-medium text-[#888888] block mb-1">Altura (m)</label>
-                  <input
-                    type="text"
-                    value={playerForm.height || ''}
-                    onChange={e => setPlayerForm({ ...playerForm, height: e.target.value })}
-                    className="w-full h-9 bg-[#050505] border border-[#262626] rounded-md px-3 text-[12px] font-mono text-[#EDEDED] focus:border-[#525252] focus:outline-none"
-                    placeholder="1.80m"
-                  />
+              {!isYouthPrivacyMode && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-medium text-[#888888] block mb-1">Altura (m)</label>
+                    <input
+                      type="text"
+                      value={playerForm.height || ''}
+                      onChange={e => setPlayerForm({ ...playerForm, height: e.target.value })}
+                      className="w-full h-9 bg-[#050505] border border-[#262626] rounded-md px-3 text-[12px] font-mono text-[#EDEDED] focus:border-[#525252] focus:outline-none"
+                      placeholder="1.80m"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-medium text-[#888888] block mb-1">Peso (kg)</label>
+                    <input
+                      type="text"
+                      value={playerForm.weight || ''}
+                      onChange={e => setPlayerForm({ ...playerForm, weight: e.target.value })}
+                      className="w-full h-9 bg-[#050505] border border-[#262626] rounded-md px-3 text-[12px] font-mono text-[#EDEDED] focus:border-[#525252] focus:outline-none"
+                      placeholder="74"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="text-[11px] font-medium text-[#888888] block mb-1">Peso (kg)</label>
-                  <input
-                    type="text"
-                    value={playerForm.weight || ''}
-                    onChange={e => setPlayerForm({ ...playerForm, weight: e.target.value })}
-                    className="w-full h-9 bg-[#050505] border border-[#262626] rounded-md px-3 text-[12px] font-mono text-[#EDEDED] focus:border-[#525252] focus:outline-none"
-                    placeholder="74"
-                  />
-                </div>
-              </div>
+              )}
               <div className="grid grid-cols-2 gap-3 items-end">
                 <div>
                   <label className="text-[11px] font-medium text-[#888888] block mb-1">Estado Físico</label>
@@ -1087,26 +1113,13 @@ export function TeamManagement() {
               </div>
 
               <div>
-                <label className="text-[11px] font-medium text-[#888888] block mb-1">
-                  Nombre Oficial en Acta (Opcional · Vinculado con Competición Oficial)
-                </label>
-                <input
-                  type="text"
-                  value={playerForm.rfafName || ''}
-                  onChange={e => setPlayerForm({ ...playerForm, rfafName: e.target.value.toUpperCase() })}
-                  placeholder="Ej: GARCIA PEREZ, JUAN CARLOS"
-                  className="w-full h-9 bg-[#050505] border border-[#262626] rounded-md px-3 text-[12px] font-mono text-[#EDEDED] focus:border-[#525252] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-medium text-[#888888] block mb-1">Notas Médicas / Tácticas</label>
+                <label className="text-[11px] font-medium text-[#888888] block mb-1">Observaciones Tácticas y Deportivas</label>
                 <textarea
                   value={playerForm.notes || ''}
                   onChange={e => setPlayerForm({ ...playerForm, notes: e.target.value })}
                   rows={2}
                   className="w-full bg-[#050505] border border-[#262626] rounded-md p-2.5 text-[12px] text-[#EDEDED] focus:border-[#525252] focus:outline-none resize-none"
-                  placeholder="Información adicional..."
+                  placeholder="Anota perfil táctico o consignas deportivas. No introduzcas diagnósticos médicos, alergias ni datos clínicos; usa solo el estado de disponibilidad."
                 />
               </div>
 
@@ -1139,7 +1152,14 @@ export function TeamManagement() {
         </div>
       )}
 
-      <RfafSyncModal isOpen={showRfafModal} onClose={() => setShowRfafModal(false)} initialTab="squad" />
+      <RosterImportModal
+        isOpen={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        existingPlayers={players}
+        onImportPlayers={async (newPlayers) => {
+          await updateTeamPlayers([...(activeTeam?.players || []), ...newPlayers]);
+        }}
+      />
     </div>
   );
 }

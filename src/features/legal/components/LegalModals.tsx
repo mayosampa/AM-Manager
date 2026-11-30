@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Cookie, FileText, ShieldCheck, X } from 'lucide-react';
-import { LEGAL_DOCUMENTS, LEGAL_UPDATED_AT, LEGAL_VERSION, LegalDocType } from '../data/legalDocuments';
-export { LEGAL_VERSION };
+import { ClipboardCheck, Cookie, FileText, ShieldCheck, X } from 'lucide-react';
+import {
+  CURRENT_DPA_VERSION,
+  LEGAL_DOCUMENTS,
+  LEGAL_UPDATED_AT,
+  LEGAL_VERSION,
+  LegalDocType,
+} from '../data/legalDocuments';
+export { CURRENT_DPA_VERSION, LEGAL_VERSION };
 export type { LegalDocType };
 
 interface LegalModalsProps {
@@ -13,6 +19,7 @@ interface LegalModalsProps {
 const TABS: { id: LegalDocType; icon: React.FC<{ className?: string }> }[] = [
   { id: 'terms', icon: FileText },
   { id: 'privacy', icon: ShieldCheck },
+  { id: 'dpa', icon: ClipboardCheck },
   { id: 'cookies', icon: Cookie },
 ];
 

@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS public.user_profiles (
   province text DEFAULT '',
   accepted_terms_at timestamptz,
   terms_version text,
+  club_authorization_declared boolean NOT NULL DEFAULT false,
+  minors_consent_declared boolean NOT NULL DEFAULT false,
+  dpa_version text,
+  dpa_accepted_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -91,6 +95,10 @@ BEGIN
     province,
     accepted_terms_at,
     terms_version,
+    club_authorization_declared,
+    minors_consent_declared,
+    dpa_version,
+    dpa_accepted_at,
     created_at,
     updated_at
   )
@@ -109,6 +117,14 @@ BEGIN
       ELSE NULL
     END,
     NEW.raw_user_meta_data ->> 'terms_version',
+    COALESCE((NEW.raw_user_meta_data ->> 'club_authorization_declared')::boolean, false),
+    COALESCE((NEW.raw_user_meta_data ->> 'minors_consent_declared')::boolean, false),
+    NEW.raw_user_meta_data ->> 'dpa_version',
+    CASE
+      WHEN (NEW.raw_user_meta_data ->> 'dpa_accepted_at') IS NOT NULL
+      THEN (NEW.raw_user_meta_data ->> 'dpa_accepted_at')::timestamptz
+      ELSE NULL
+    END,
     now(),
     now()
   )
@@ -120,6 +136,10 @@ BEGIN
     coach_role = COALESCE(NULLIF(EXCLUDED.coach_role, ''), public.user_profiles.coach_role),
     main_category = COALESCE(NULLIF(EXCLUDED.main_category, ''), public.user_profiles.main_category),
     province = COALESCE(NULLIF(EXCLUDED.province, ''), public.user_profiles.province),
+    club_authorization_declared = public.user_profiles.club_authorization_declared OR EXCLUDED.club_authorization_declared,
+    minors_consent_declared = public.user_profiles.minors_consent_declared OR EXCLUDED.minors_consent_declared,
+    dpa_version = COALESCE(EXCLUDED.dpa_version, public.user_profiles.dpa_version),
+    dpa_accepted_at = COALESCE(EXCLUDED.dpa_accepted_at, public.user_profiles.dpa_accepted_at),
     updated_at = now();
 
   RETURN NEW;

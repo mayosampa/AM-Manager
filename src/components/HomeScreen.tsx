@@ -51,7 +51,7 @@ export function HomeScreen({ onNavigate }: Props) {
   const { startMatchSession, startTrainingSession, savedExercises } = useSession();
   const { activeTeamId, activeTeam } = useTeam();
   const [showSessionModal, setShowSessionModal] = useState(false);
-  const [rfafModal, setRfafModal] = useState<{ open: boolean; tab?: 'squad' | 'calendar' | 'standings' }>({ open: false });
+  const [rfafModal, setRfafModal] = useState<{ open: boolean; tab?: 'calendar' | 'standings' }>({ open: false });
   const [matchHistory, setMatchHistory] = useState<MatchRecord[]>(() =>
     activeTeamId ? cacheService.get<MatchRecord[]>(`matches_${activeTeamId}`, []) : []
   );
@@ -522,7 +522,7 @@ export function HomeScreen({ onNavigate }: Props) {
       <RfafSyncModal
         isOpen={rfafModal.open}
         onClose={() => setRfafModal({ open: false })}
-        initialTab={rfafModal.tab || 'squad'}
+        initialTab={rfafModal.tab || 'calendar'}
       />
 
       {/* Nueva Sesión Modal */}

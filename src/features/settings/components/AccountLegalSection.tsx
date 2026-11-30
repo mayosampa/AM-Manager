@@ -1,20 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Cookie, Download, FileText, Loader2, LogOut, ShieldCheck, Trash2 } from 'lucide-react';
+import { ClipboardCheck, Cookie, Download, FileText, Loader2, LogOut, ShieldCheck, Trash2 } from 'lucide-react';
 import { supabase } from '../../../services/supabase';
 import { performCleanLogout } from '../../../services/authSession';
-import { useTeam } from '../../../context/TeamContext';
 import { LegalDocType, LegalModals } from '../../legal/components/LegalModals';
 import { GdprEraseModal } from '../../legal/components/GdprEraseModal';
 import {
-  checkIsFounderStaff,
+  checkIsMultiUserClubMember,
   deleteAllUserDataAndLogout,
   exportAllUserDataAsJson,
 } from '../../legal/services/gdprAccountService';
 
 export const AccountLegalSection: React.FC = () => {
-  const { teams } = useTeam();
   const [userEmail, setUserEmail] = useState<string>('');
-  const [isFounderStaff, setIsFounderStaff] = useState<boolean>(false);
+  const [hasSharedClubAccess, setHasSharedClubAccess] = useState<boolean>(false);
   const [legalTab, setLegalTab] = useState<LegalDocType | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const [exportingJson, setExportingJson] = useState(false);
@@ -23,13 +21,11 @@ export const AccountLegalSection: React.FC = () => {
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [eraseError, setEraseError] = useState<string | null>(null);
 
-  const hasSharedClubHint = teams.some(t => /alora|álora/i.test(t.name || ''));
-
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
       if (data?.user?.email) setUserEmail(data.user.email);
     }).catch(() => {});
-    checkIsFounderStaff().then(setIsFounderStaff).catch(() => {});
+    checkIsMultiUserClubMember().then(setHasSharedClubAccess).catch(() => {});
   }, []);
 
   const handleLogout = async () => {
@@ -94,6 +90,10 @@ export const AccountLegalSection: React.FC = () => {
                 <ShieldCheck className="w-3.5 h-3.5 text-[#059669]" />
                 Política de Privacidad
               </button>
+              <button type="button" onClick={() => setLegalTab('dpa')} className="h-8 px-3 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] flex items-center gap-1.5 cursor-pointer">
+                <ClipboardCheck className="w-3.5 h-3.5 text-emerald-700" />
+                Encargo (DPA Art. 28)
+              </button>
               <button type="button" onClick={() => setLegalTab('cookies')} className="h-8 px-3 rounded-md bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] flex items-center gap-1.5 cursor-pointer">
                 <Cookie className="w-3.5 h-3.5 text-slate-500" />
                 Política de Cookies
@@ -137,8 +137,7 @@ export const AccountLegalSection: React.FC = () => {
       <LegalModals isOpen={legalTab !== null} initialTab={legalTab || 'terms'} onClose={() => setLegalTab(null)} />
       <GdprEraseModal
         isOpen={showEraseModal}
-        isFounderStaff={isFounderStaff}
-        hasSharedClubHint={hasSharedClubHint}
+        hasSharedClubAccess={hasSharedClubAccess}
         deleting={erasing}
         error={eraseError}
         onClose={() => setShowEraseModal(false)}

@@ -23,6 +23,11 @@ export interface TeamSettings {
   exerciseCategories?: string[];
   statMetrics?: StatMetricsConfig;
   /**
+   * Modo Fútbol Base (Privacidad Reforzada): oculta foto, fecha de nacimiento y
+   * datos antropométricos en fichas de jugadores (por defecto true en F7).
+   */
+  youthPrivacyMode?: boolean;
+  /**
    * Vínculo con la competición oficial (federación). La clave `rfafLink` se conserva
    * por compatibilidad con los ajustes ya guardados en Supabase.
    */
