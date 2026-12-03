@@ -124,6 +124,16 @@ export interface FedMatchDayItem {
   matchedLabel?: string;
 }
 
+/** Desglose Casa / Fuera de una fila de clasificación. */
+export interface FedStandingSplit {
+  pj: number;
+  pg: number;
+  pe: number;
+  pp: number;
+  gf?: number;
+  gc?: number;
+}
+
 /** Fila de la clasificación oficial del grupo. */
 export interface FedStandingRow {
   posicion: number;
@@ -136,6 +146,10 @@ export interface FedStandingRow {
   gf: number;
   gc: number;
   ultimos5?: ('V' | 'E' | 'D')[];
+  home?: FedStandingSplit;
+  away?: FedStandingSplit;
+  homeStreak?: ('V' | 'E' | 'D')[];
+  awayStreak?: ('V' | 'E' | 'D')[];
   /** Código interno del equipo en la web de la competición (para descargar su plantilla). */
   codigoEquipo?: string;
 }

@@ -39,6 +39,7 @@ export const RfafCalendarTab: React.FC<RfafCalendarTabProps> = ({
   onCalendarImported,
 }) => {
   const [matches, setMatches] = useState<FedMatchDayItem[]>(syncedMatches || []);
+  const [groupMatches, setGroupMatches] = useState<FedMatchDayItem[]>([]);
   const [detectedClubs, setDetectedClubs] = useState<string[]>(syncedClubs || []);
   const [existingCandidates, setExistingCandidates] = useState<ExistingMatchCandidate[]>([]);
   const [pasteText, setPasteText] = useState('');
@@ -78,6 +79,7 @@ export const RfafCalendarTab: React.FC<RfafCalendarTabProps> = ({
       setExistingCandidates(cands);
       const linked = autoLinkCalendarMatches(res.matches, clubRfaf, cands);
       setMatches(linked);
+      setGroupMatches(res.allGroupMatches);
       setDetectedClubs(res.detectedClubs);
       const linkedCount = linked.filter(m => m.matchedMatchId || m.matchedPlanKey).length;
       setFeedback(linked.length > 0 ? `✅ ${linked.length} jornadas extraídas (${linkedCount} enlazadas con partidos existentes).` : 'No se encontraron partidos en ese enlace.');
@@ -94,6 +96,7 @@ export const RfafCalendarTab: React.FC<RfafCalendarTabProps> = ({
     if (res.matches.length > 0) {
       const linked = autoLinkCalendarMatches(res.matches, clubRfaf, existingCandidates);
       setMatches(linked);
+      setGroupMatches(res.allGroupMatches);
       setDetectedClubs(res.detectedClubs);
       setPasteText('');
       setFeedback(`✅ ${linked.length} partidos de calendario y ${res.detectedClubs.length} rivales detectados.`);
@@ -111,7 +114,7 @@ export const RfafCalendarTab: React.FC<RfafCalendarTabProps> = ({
     setImporting(true);
     try {
       const compLabel = grupo ? `${competicion} · ${grupo}` : competicion;
-      const res = await importarCalendarioRfafEnPlan({ teamId, clubRfaf, competicion: compLabel, matches, detectedClubs, homeStadium });
+      const res = await importarCalendarioRfafEnPlan({ teamId, clubRfaf, competicion: compLabel, matches, allGroupMatches: groupMatches, detectedClubs, homeStadium });
       const refreshed = await loadExistingMatchCandidates(teamId);
       setExistingCandidates(refreshed);
       await onCalendarImported();

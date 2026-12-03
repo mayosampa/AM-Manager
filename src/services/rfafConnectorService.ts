@@ -273,6 +273,7 @@ export function parseRfafCalendarFromHtmlOrText(
   clubRfaf?: string
 ): {
   matches: FedMatchDayItem[];
+  allGroupMatches: FedMatchDayItem[];
   detectedClubs: string[];
 } {
   const allMatches: FedMatchDayItem[] = [];
@@ -566,24 +567,30 @@ export function parseRfafCalendarFromHtmlOrText(
   }
 
   const targetClub = (clubRfaf || '').trim();
+
+  // Deduplicar primero TODOS los partidos del grupo (tablas responsive suelen duplicarse)
+  const dedupeMatchList = (list: FedMatchDayItem[]): FedMatchDayItem[] => {
+    const map = new Map<string, FedMatchDayItem>();
+    for (const m of list) {
+      const key = `${m.jornada}:${normalizeClubIdentity(m.local) || normalizeRfafText(m.local)}:${normalizeClubIdentity(m.visitante) || normalizeRfafText(m.visitante)}`;
+      const existing = map.get(key);
+      if (!existing || (!existing.jugado && m.jugado)) {
+        map.set(key, m);
+      }
+    }
+    return Array.from(map.values())
+      .sort((a, b) => a.jornada - b.jornada)
+      .map((m, idx) => ({ ...m, jornada: m.jornada || idx + 1 }));
+  };
+
+  const allGroupMatches = dedupeMatchList(allMatches);
   const hasMyClubMatches =
     Boolean(targetClub) &&
-    allMatches.some(m => clubsMatch(m.local, targetClub) || clubsMatch(m.visitante, targetClub));
+    allGroupMatches.some(m => clubsMatch(m.local, targetClub) || clubsMatch(m.visitante, targetClub));
 
-  const filteredMatches = hasMyClubMatches
-    ? allMatches.filter(m => clubsMatch(m.local, targetClub) || clubsMatch(m.visitante, targetClub))
-    : allMatches;
-
-  // Deduplicar jornadas (en páginas con contenedores responsive duplicados cada tabla aparece 2-3 veces)
-  const uniqueMatchesMap = new Map<string, FedMatchDayItem>();
-  for (const m of filteredMatches) {
-    const key = `${m.jornada}:${normalizeClubIdentity(m.local) || normalizeRfafText(m.local)}:${normalizeClubIdentity(m.visitante) || normalizeRfafText(m.visitante)}`;
-    const existing = uniqueMatchesMap.get(key);
-    if (!existing || (!existing.jugado && m.jugado)) {
-      uniqueMatchesMap.set(key, m);
-    }
-  }
-  const deduplicatedMatches = Array.from(uniqueMatchesMap.values()).sort((a, b) => a.jornada - b.jornada);
+  const matches = hasMyClubMatches
+    ? allGroupMatches.filter(m => clubsMatch(m.local, targetClub) || clubsMatch(m.visitante, targetClub))
+    : allGroupMatches;
 
   const uniqueClubsMap = new Map<string, string>();
   for (const c of clubsSet) {
@@ -595,10 +602,8 @@ export function parseRfafCalendarFromHtmlOrText(
   }
 
   return {
-    matches: deduplicatedMatches.map((m, idx) => ({
-      ...m,
-      jornada: m.jornada || idx + 1,
-    })),
+    matches,
+    allGroupMatches,
     detectedClubs: Array.from(uniqueClubsMap.values()),
   };
 }
@@ -819,11 +824,100 @@ function mergeMatchRecords(primary: MatchRecord, secondary: MatchRecord): MatchR
  * ya existente en `match_history` o `season_plan` copiando todas sus estadísticas y quedándose con un único
  * partido, y registra todos los rivales del grupo en `Rivales & Scouting`.
  */
+export const fedGroupMatchesKey = (teamId?: string) => `fed_group_matches_${teamId || 'default'}`;
+
+export async function saveGroupMatches(
+  teamId: string | undefined,
+  groupMatches: FedMatchDayItem[],
+): Promise<void> {
+  if (!teamId || !Array.isArray(groupMatches) || groupMatches.length === 0) return;
+  const compact = groupMatches.map(m => ({
+    jornada: m.jornada,
+    fecha: m.fecha,
+    ...(m.hora ? { hora: m.hora } : {}),
+    local: m.local,
+    visitante: m.visitante,
+    ...(typeof m.golesLocal === 'number' ? { golesLocal: m.golesLocal } : {}),
+    ...(typeof m.golesVisitante === 'number' ? { golesVisitante: m.golesVisitante } : {}),
+    jugado: Boolean(m.jugado),
+  }));
+  const key = fedGroupMatchesKey(teamId);
+  await db.saveAppState(key, compact);
+  await db.flushAppState(key);
+}
+
+export async function loadGroupMatches(teamId?: string): Promise<FedMatchDayItem[]> {
+  if (!teamId) return [];
+  try {
+    const raw = await db.getAppState(fedGroupMatchesKey(teamId));
+    return Array.isArray(raw) ? (raw as FedMatchDayItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function enrichStandingsWithGroupMatches(
+  standings: FedStandingRow[],
+  groupMatches: FedMatchDayItem[],
+): FedStandingRow[] {
+  if (!Array.isArray(standings) || standings.length === 0) return standings || [];
+  if (!Array.isArray(groupMatches) || groupMatches.length === 0) return standings;
+
+  const played = groupMatches
+    .filter(m => m.jugado && typeof m.golesLocal === 'number' && typeof m.golesVisitante === 'number')
+    .slice()
+    .sort((a, b) => a.jornada - b.jornada || (a.fecha || '').localeCompare(b.fecha || ''));
+
+  if (played.length === 0) return standings;
+
+  return standings.map(row => {
+    const homeStats = { pj: 0, pg: 0, pe: 0, pp: 0, gf: 0, gc: 0 };
+    const awayStats = { pj: 0, pg: 0, pe: 0, pp: 0, gf: 0, gc: 0 };
+    const overallSeq: ('V' | 'E' | 'D')[] = [];
+    const homeSeq: ('V' | 'E' | 'D')[] = [];
+    const awaySeq: ('V' | 'E' | 'D')[] = [];
+
+    for (const m of played) {
+      const isHome = clubsMatch(m.local, row.equipo);
+      const isAway = !isHome && clubsMatch(m.visitante, row.equipo);
+      if (!isHome && !isAway) continue;
+
+      const gf = isHome ? (m.golesLocal as number) : (m.golesVisitante as number);
+      const ga = isHome ? (m.golesVisitante as number) : (m.golesLocal as number);
+      const res: 'V' | 'E' | 'D' = gf > ga ? 'V' : gf === ga ? 'E' : 'D';
+      overallSeq.push(res);
+
+      const target = isHome ? homeStats : awayStats;
+      target.pj += 1;
+      target.gf += gf;
+      target.gc += ga;
+      if (res === 'V') target.pg += 1;
+      else if (res === 'E') target.pe += 1;
+      else target.pp += 1;
+
+      if (isHome) homeSeq.push(res);
+      else awaySeq.push(res);
+    }
+
+    if (overallSeq.length === 0) return row;
+
+    return {
+      ...row,
+      ...(homeStats.pj > 0 ? { home: homeStats } : {}),
+      ...(awayStats.pj > 0 ? { away: awayStats } : {}),
+      ultimos5: overallSeq.slice(-5),
+      ...(homeSeq.length > 0 ? { homeStreak: homeSeq.slice(-5) } : {}),
+      ...(awaySeq.length > 0 ? { awayStreak: awaySeq.slice(-5) } : {}),
+    };
+  });
+}
+
 export async function importarCalendarioRfafEnPlan(params: {
   teamId: string;
   clubRfaf: string;
   competicion: string;
   matches: FedMatchDayItem[];
+  allGroupMatches?: FedMatchDayItem[];
   detectedClubs?: string[];
   homeStadium?: string;
 }): Promise<{
@@ -831,7 +925,7 @@ export async function importarCalendarioRfafEnPlan(params: {
   linkedMatchesCount: number;
   createdRivalsCount: number;
 }> {
-  const { teamId, clubRfaf, competicion, matches, detectedClubs = [], homeStadium = '' } = params;
+  const { teamId, clubRfaf, competicion, matches, allGroupMatches, detectedClubs = [], homeStadium = '' } = params;
   const [currentPlan, savedMatches, existingCandidates] = await Promise.all([
     db.getSeasonPlan(teamId).catch(() => ({} as Record<string, any>)),
     db.getMatches(teamId).catch(() => [] as MatchRecord[]),
@@ -1018,6 +1112,9 @@ export async function importarCalendarioRfafEnPlan(params: {
   }
 
   await db.saveSeasonPlan(nextPlan, teamId);
+  if (allGroupMatches && allGroupMatches.length > 0) {
+    await saveGroupMatches(teamId, allGroupMatches);
+  }
 
   const existingRivals = await loadAndSyncRivals(teamId, true);
   const byNorm = new Map(existingRivals.map(r => [normalizeClubIdentity(r.name), r]));
@@ -1120,6 +1217,8 @@ export function parseRfafStandingsFromHtmlOrText(rawInput: string): FedStandingR
                 pp: cP + fP,
                 gf,
                 gc,
+                home: { pj: cJ, pg: cG, pe: cE, pp: cP },
+                away: { pj: fJ, pg: fG, pe: fE, pp: fP },
                 codigoEquipo,
               },
               true
@@ -1200,6 +1299,8 @@ export function parseRfafStandingsFromHtmlOrText(rawInput: string): FedStandingR
             pp: cP + fP,
             gf,
             gc,
+            home: { pj: cJ, pg: cG, pe: cE, pp: cP },
+            away: { pj: fJ, pg: fG, pe: fE, pp: fP },
           },
           true
         );
@@ -1252,9 +1353,23 @@ export function deduplicateStandingsRows(rows?: FedStandingRow[]): FedStandingRo
     const key = normalizeClubIdentity(r.equipo) || normalizeRfafText(r.equipo);
     if (!key) continue;
     const prev = byTeam.get(key);
-    if (!prev || (r.gf || 0) + (r.gc || 0) > (prev.gf || 0) + (prev.gc || 0) || r.pj > prev.pj) {
+    if (!prev) {
       byTeam.set(key, r);
+      continue;
     }
+    const useNewPrimary =
+      (r.gf || 0) + (r.gc || 0) > (prev.gf || 0) + (prev.gc || 0) || r.pj > prev.pj;
+    const primary = useNewPrimary ? r : prev;
+    const secondary = useNewPrimary ? prev : r;
+    byTeam.set(key, {
+      ...secondary,
+      ...primary,
+      home: primary.home || secondary.home,
+      away: primary.away || secondary.away,
+      ultimos5: primary.ultimos5?.length ? primary.ultimos5 : secondary.ultimos5,
+      homeStreak: primary.homeStreak?.length ? primary.homeStreak : secondary.homeStreak,
+      awayStreak: primary.awayStreak?.length ? primary.awayStreak : secondary.awayStreak,
+    });
   }
   return Array.from(byTeam.values()).sort((a, b) => a.posicion - b.posicion);
 }
@@ -1486,6 +1601,7 @@ export interface SyncAllCompetitionParams {
 
 export interface SyncAllCompetitionResult {
   matches: FedMatchDayItem[];
+  allGroupMatches?: FedMatchDayItem[];
   detectedClubs: string[];
   importedMatchesCount: number;
   linkedMatchesCount: number;
@@ -1535,6 +1651,7 @@ export async function syncAllCompetitionData(
 
   // 1. Procesar Calendario y Clubes Rivales
   let matches: FedMatchDayItem[] = [];
+  let allGroupMatches: FedMatchDayItem[] = [];
   let detectedClubs: string[] = [];
   let importedMatchesCount = 0;
   let linkedMatchesCount = 0;
@@ -1544,6 +1661,7 @@ export async function syncAllCompetitionData(
     const parsedCal = parseRfafCalendarFromHtmlOrText(calRes.value, officialTeamName);
     const existingCandidates = await loadExistingMatchCandidates(teamId);
     matches = autoLinkCalendarMatches(parsedCal.matches, officialTeamName, existingCandidates);
+    allGroupMatches = parsedCal.allGroupMatches;
     detectedClubs = parsedCal.detectedClubs;
     if (matches.length > 0 && teamId) {
       const compLabel = groupName ? `${competitionName} · ${groupName}` : competitionName;
@@ -1552,12 +1670,15 @@ export async function syncAllCompetitionData(
         clubRfaf: officialTeamName,
         competicion: compLabel,
         matches,
+        allGroupMatches,
         detectedClubs,
         homeStadium,
       });
       importedMatchesCount = imported.importedMatchesCount;
       linkedMatchesCount = imported.linkedMatchesCount;
       createdRivalsCount = imported.createdRivalsCount;
+    } else if (allGroupMatches.length > 0 && teamId) {
+      await saveGroupMatches(teamId, allGroupMatches);
     }
   }
 
@@ -1565,6 +1686,9 @@ export async function syncAllCompetitionData(
   let standings: FedStandingRow[] = [];
   if (stRes.status === 'fulfilled' && stRes.value) {
     standings = parseRfafStandingsFromHtmlOrText(stRes.value);
+    if (allGroupMatches.length > 0) {
+      standings = enrichStandingsWithGroupMatches(standings, allGroupMatches);
+    }
     if (standings.length > 0) {
       await syncRivalsFromStandings(teamId, officialTeamName, standings);
     }
@@ -1576,6 +1700,7 @@ export async function syncAllCompetitionData(
 
   return {
     matches,
+    allGroupMatches,
     detectedClubs,
     importedMatchesCount,
     linkedMatchesCount,
