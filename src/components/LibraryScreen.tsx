@@ -12,9 +12,11 @@ import {
 import { renderTacticalThumbnail } from '../services/tacticalThumbnail';
 import { exportExerciseToPDF } from '../features/tactical-board/services/exportService';
 import { ExerciseCard } from '../features/library/components/ExerciseCard';
+import { SessionTemplatesTab } from '../features/library/components/SessionTemplatesTab';
 
 interface LibraryScreenProps {
   onNavigate?: (view: 'tactics') => void;
+  onOpenSessionPrep?: (dateKey: string) => void;
 }
 
 const getCategoryColor = (cat: string) => {
@@ -47,7 +49,7 @@ const mapLegacyCategory = (cat: string) => {
   return cat;
 };
 
-export function LibraryScreen({ onNavigate }: LibraryScreenProps) {
+export function LibraryScreen({ onNavigate, onOpenSessionPrep }: LibraryScreenProps) {
   const {
     savedExercises,
     deleteExercise,
@@ -58,6 +60,7 @@ export function LibraryScreen({ onNavigate }: LibraryScreenProps) {
   } = useSession();
   const { activeTeam, customCategories, updateCustomCategories } = useTeam();
 
+  const [librarySection, setLibrarySection] = useState<'exercises' | 'sessions'>('exercises');
   const [libraryTab, setLibraryTab] = useState<'private' | 'community'>('private');
   const [selectedCategory, setSelectedCategory] = useState('Todas');
   const [selectedModality, setSelectedModality] = useState<'Todas' | 'F7' | 'F11'>('Todas');
@@ -252,33 +255,65 @@ export function LibraryScreen({ onNavigate }: LibraryScreenProps) {
       {/* Cabecera Editorial */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center pb-4 border-b border-slate-200 gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">Biblioteca de Ejercicios</h1>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+            {librarySection === 'exercises' ? 'Biblioteca de Ejercicios' : 'Biblioteca de Sesiones'}
+          </h1>
           <p className="text-[13px] text-slate-500 mt-0.5">
-            Gestiona tus tareas privadas y explora el catálogo metodológico común listo para pizarra, MP4 y PDF
+            {librarySection === 'exercises'
+              ? 'Gestiona tus tareas privadas y explora el catálogo metodológico común listo para pizarra, MP4 y PDF'
+              : 'Reutiliza estructuras completas de sesiones y aplícalas directamente a cualquier día del calendario'}
           </p>
         </div>
-        <div className="flex items-center gap-2 w-full md:w-auto">
-          <button
-            type="button"
-            onClick={() => setShowManageCategories(true)}
-            className="h-9 flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 px-3 rounded-lg text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors whitespace-nowrap cursor-pointer shadow-xs"
-          >
-            <Settings className="w-3.5 h-3.5 text-slate-500" />
-            <span>Categorías</span>
-          </button>
-          <div className="relative flex-1 md:w-64">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Buscar ejercicio, objetivo o nota..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#059669] transition-colors shadow-xs"
-            />
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+          <div className="inline-flex p-1 bg-slate-100 border border-slate-200 rounded-lg gap-1">
+            <button
+              type="button"
+              onClick={() => setLibrarySection('exercises')}
+              className={`h-7 px-3 rounded-md text-xs font-semibold cursor-pointer ${
+                librarySection === 'exercises' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Ejercicios
+            </button>
+            <button
+              type="button"
+              onClick={() => setLibrarySection('sessions')}
+              className={`h-7 px-3 rounded-md text-xs font-semibold cursor-pointer ${
+                librarySection === 'sessions' ? 'bg-white text-[#059669] shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Sesiones
+            </button>
           </div>
+          {librarySection === 'exercises' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowManageCategories(true)}
+                className="h-9 flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 px-3 rounded-lg text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+              >
+                <Settings className="w-3.5 h-3.5 text-slate-500" />
+                <span>Categorías</span>
+              </button>
+              <div className="relative flex-1 md:w-64">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Buscar ejercicio, objetivo o nota..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#059669] transition-colors shadow-xs"
+                />
+              </div>
+            </>
+          )}
         </div>
       </div>
 
+      {librarySection === 'sessions' ? (
+        <SessionTemplatesTab onAppliedToDate={onOpenSessionPrep} />
+      ) : (
+      <>
       {/* Pestañas de Privacidad Estricta */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex p-1 bg-slate-100 border border-slate-200 rounded-xl gap-1">
@@ -409,6 +444,8 @@ export function LibraryScreen({ onNavigate }: LibraryScreenProps) {
             );
           })}
         </div>
+      )}
+      </>
       )}
 
       {/* MODAL: Editar Ejercicio */}

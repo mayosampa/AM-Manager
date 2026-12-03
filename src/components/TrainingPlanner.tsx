@@ -19,6 +19,13 @@ import {
 import { RivalSelector } from '../features/rivals/components/RivalSelector';
 import { AttendanceReportModal } from './AttendanceReportModal';
 import { RfafSyncModal } from '../features/rfaf/components/RfafSyncModal';
+import { LoadSessionPickerModal } from '../features/planner/components/LoadSessionPickerModal';
+import {
+  applyTemplateToDatePlan,
+  cloneCalendarSessionToDatePlan,
+  RecentCalendarSessionSummary,
+  SessionTemplate,
+} from '../features/planner/services/sessionLibraryService';
 
 export interface PlannedExercise extends Exercise {
   localId: string;
@@ -118,6 +125,7 @@ export const TrainingPlanner = React.memo(function TrainingPlanner({ onOpenSessi
 
   // Core Date & Persistence State
   const [currentDate, setCurrentDate] = useState(new Date());
+  const [loadSessionDateKey, setLoadSessionDateKey] = useState<string | null>(null);
   const [seasonPlan, setSeasonPlan] = useState<Record<string, DailyPlan>>(() =>
     cacheService.get<Record<string, DailyPlan>>(activeTeam?.id ? `plan_${activeTeam.id}` : 'global_plan', {})
   );
@@ -699,7 +707,7 @@ export const TrainingPlanner = React.memo(function TrainingPlanner({ onOpenSessi
                     }}
                     className="h-9 px-3.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-[12px] flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    ⚽ Ir a Día de Partido (Match Hub)
+                    ⚽ Ir a Día de Partido
                   </button>
                 )}
 
@@ -770,6 +778,17 @@ export const TrainingPlanner = React.memo(function TrainingPlanner({ onOpenSessi
                 className="h-9 px-3.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-[12px] flex items-center justify-center gap-2 cursor-pointer"
               >
                 ➕ Crear Sesión de Entrenamiento
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const dk = restDayActionModal;
+                  setRestDayActionModal(null);
+                  setLoadSessionDateKey(dk);
+                }}
+                className="h-9 px-3.5 rounded-md bg-[#141416] hover:bg-[#1E1E22] border border-[#2A2A2E] text-emerald-300 font-medium text-[12px] flex items-center justify-center gap-2 cursor-pointer"
+              >
+                📚 Cargar Sesión (Biblioteca o Día Anterior)
               </button>
               <button
                 type="button"
@@ -978,7 +997,7 @@ export const TrainingPlanner = React.memo(function TrainingPlanner({ onOpenSessi
                             setIsDragging(false);
                             setDragOverDateKey(null);
                           }}
-                          title="Arrastra a otro día para cambiar la fecha del partido o haz clic para ir al Match Hub"
+                          title="Arrastra a otro día para cambiar la fecha del partido o haz clic para ir a Día de Partido"
                           className="font-mono text-[10px] font-medium text-[#EDEDED] bg-[#161616] hover:bg-amber-500/15 px-2 py-1 rounded border border-amber-500/35 truncate flex items-center gap-1 cursor-grab active:cursor-grabbing"
                         >
                           <GripVertical className="w-2.5 h-2.5 text-amber-400/80 shrink-0" />
@@ -1878,6 +1897,49 @@ export const TrainingPlanner = React.memo(function TrainingPlanner({ onOpenSessi
             .catch(console.error);
         }}
       />
+
+      {loadSessionDateKey && (
+        <LoadSessionPickerModal
+          isOpen={Boolean(loadSessionDateKey)}
+          targetDateKey={loadSessionDateKey}
+          seasonPlan={seasonPlan}
+          teamId={activeTeam?.id}
+          onClose={() => setLoadSessionDateKey(null)}
+          onSelectTemplate={async (tpl: SessionTemplate) => {
+            const dk = loadSessionDateKey;
+            const newDay = applyTemplateToDatePlan({
+              template: tpl,
+              targetDateKey: dk,
+              teamId: activeTeam?.id,
+            });
+            const nextPlan = { ...seasonPlan, [dk]: newDay };
+            setSeasonPlan(nextPlan);
+            await db.saveSeasonPlan(nextPlan, activeTeam?.id);
+            await db.flushSeasonPlan(activeTeam?.id);
+            setLoadSessionDateKey(null);
+            handleOpenDaySession(dk);
+          }}
+          onSelectRecentSession={async (recent: RecentCalendarSessionSummary) => {
+            const dk = loadSessionDateKey;
+            const sourceDay =
+              seasonPlan[recent.planKey] ||
+              seasonPlan[recent.dateKey] ||
+              createEmptyDay(recent.dateKey, activeTeam?.id);
+            const newDay = cloneCalendarSessionToDatePlan({
+              sourceDayPlan: sourceDay,
+              targetDateKey: dk,
+              teamId: activeTeam?.id,
+              preserveAttendance: false,
+            });
+            const nextPlan = { ...seasonPlan, [dk]: newDay };
+            setSeasonPlan(nextPlan);
+            await db.saveSeasonPlan(nextPlan, activeTeam?.id);
+            await db.flushSeasonPlan(activeTeam?.id);
+            setLoadSessionDateKey(null);
+            handleOpenDaySession(dk);
+          }}
+        />
+      )}
     </div>
   );
 });

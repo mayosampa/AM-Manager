@@ -43,17 +43,17 @@ export const RfafStandingsModal: React.FC<RfafStandingsModalProps> = ({
           </button>
         </div>
 
-        <div className="overflow-y-auto flex-1 custom-scrollbar p-4 bg-white">
-          <table className="w-full text-left border-collapse text-[12px]">
+        <div className="overflow-x-auto overflow-y-auto flex-1 custom-scrollbar p-4 bg-white">
+          <table className="w-full min-w-[540px] text-left border-collapse text-[12px] tabular-nums">
             <thead>
-              <tr className="border-b border-slate-200 text-slate-500 font-mono text-[10px] uppercase bg-slate-50">
+              <tr className="border-b border-slate-200 text-slate-500 font-semibold text-[11px] uppercase bg-slate-50">
                 <th className="py-2 px-2">Pos</th>
                 <th className="py-2 px-2">Equipo</th>
                 <th className="py-2 px-2 text-center">PTS</th>
                 <th className="py-2 px-2 text-center">PJ</th>
-                <th className="py-2 px-2 text-center">PG</th>
-                <th className="py-2 px-2 text-center">PE</th>
-                <th className="py-2 px-2 text-center">PP</th>
+                <th className="py-2 px-2 text-center">V</th>
+                <th className="py-2 px-2 text-center">E</th>
+                <th className="py-2 px-2 text-center">D</th>
                 <th className="py-2 px-2 text-center">GF</th>
                 <th className="py-2 px-2 text-center">GC</th>
                 <th className="py-2 px-2 text-center">DIF</th>

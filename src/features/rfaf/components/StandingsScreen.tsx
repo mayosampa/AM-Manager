@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, Loader2, RefreshCw, Settings2, Trophy } from 'lucide-react';
+import { Calendar, CheckCircle2, Loader2, RefreshCw, Settings2, TrendingUp, Trophy } from 'lucide-react';
 import { useTeam } from '../../../context/TeamContext';
 import { db } from '../../../services/db';
 import {
@@ -7,13 +7,16 @@ import {
   findStandingForClub,
   syncAllCompetitionData,
 } from '../../../services/rfafConnectorService';
+import { DEFAULT_STANDINGS_ZONES, getZoneMeta, normalizeZones, StandingsZoneConfig } from '../services/leagueProjectionService';
 import { LeagueCalendarPanel } from './LeagueCalendarPanel';
+import { LeagueProjectionPanel } from './LeagueProjectionPanel';
 import { RfafSyncModal } from './RfafSyncModal';
-import { getZoneMeta, StandingsTableCard } from './StandingsTableCard';
+import { StandingsTableCard } from './StandingsTableCard';
+import { StandingsZoneConfigPopover } from './StandingsZoneConfigPopover';
 
 export const StandingsScreen: React.FC = () => {
   const { activeTeam, teamSettings, updateTeamSettings } = useTeam();
-  const [activeSubView, setActiveSubView] = useState<'table' | 'calendar' | 'split'>('split');
+  const [activeSubView, setActiveSubView] = useState<'table' | 'calendar' | 'split' | 'projection'>('split');
   const [seasonPlan, setSeasonPlan] = useState<Record<string, any>>({});
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -28,6 +31,12 @@ export const StandingsScreen: React.FC = () => {
   const lastUpdated = officialLink?.lastSyncedAt || rfafLink?.lastStandingsSyncAt || rfafLink?.lastSyncAt;
   const myRow = findStandingForClub(standings, myClubName);
   const myDg = myRow ? myRow.gf - myRow.gc : 0;
+  const zones = normalizeZones(teamSettings?.standingsZones || DEFAULT_STANDINGS_ZONES);
+
+  const handleSaveZones = async (nextZones: StandingsZoneConfig) => {
+    await updateTeamSettings({ standingsZones: nextZones });
+    setToast('Zonas de clasificación actualizadas para este equipo.');
+  };
 
   const loadPlan = async () => {
     if (!activeTeam?.id) return;
@@ -102,7 +111,7 @@ export const StandingsScreen: React.FC = () => {
               <h1 className="text-[18px] sm:text-[20px] font-semibold text-[#EDEDED] tracking-tight">
                 {compName} · {groupName}
               </h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-mono font-semibold">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold">
                 {myClubName}
               </span>
             </div>
@@ -143,58 +152,86 @@ export const StandingsScreen: React.FC = () => {
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {[
-          { label: 'Posición Actual', value: myRow ? `${myRow.posicion}º` : '—', sub: myRow ? getZoneMeta(myRow.posicion, standings.length).label : 'De 16 clubes', border: 'border-emerald-500/30', labelTone: 'text-emerald-400', valTone: 'text-[24px] font-bold text-[#EDEDED]' },
+          { label: 'Posición Actual', value: myRow ? `${myRow.posicion}º` : '—', sub: myRow ? getZoneMeta(myRow.posicion, standings.length, zones).label : `De ${standings.length || 16} clubes`, border: 'border-emerald-500/30', labelTone: 'text-emerald-400', valTone: 'text-[24px] font-bold text-[#EDEDED]' },
           { label: 'Puntos Totales', value: myRow ? myRow.puntos : '—', sub: myRow ? `${myRow.pj} partidos jugados` : 'PTS en liga', border: 'border-[#1F1F1F]', labelTone: 'text-[#888888]', valTone: 'text-[24px] font-bold text-emerald-400' },
-          { label: 'Balance (PG-PE-PP)', value: myRow ? `${myRow.pg}V · ${myRow.pe}E · ${myRow.pp}D` : '—', sub: 'Victorias · Empates · Derrotas', border: 'border-[#1F1F1F]', labelTone: 'text-[#888888]', valTone: 'text-[20px] font-semibold text-[#EDEDED] mt-1' },
+          { label: 'Balance (V-E-D)', value: myRow ? `${myRow.pg}V · ${myRow.pe}E · ${myRow.pp}D` : '—', sub: 'Victorias · Empates · Derrotas', border: 'border-[#1F1F1F]', labelTone: 'text-[#888888]', valTone: 'text-[20px] font-semibold text-[#EDEDED] mt-1' },
           { label: 'Goles (GF / GC)', value: myRow ? `${myRow.gf} : ${myRow.gc}` : '—', sub: 'A favor vs En contra', border: 'border-[#1F1F1F]', labelTone: 'text-[#888888]', valTone: 'text-[20px] font-semibold text-[#EDEDED] mt-1' },
           { label: 'Diferencia Goles', value: myRow ? (myDg > 0 ? `+${myDg}` : myDg) : '—', sub: 'Balance goleador', border: 'border-[#1F1F1F] col-span-2 sm:col-span-1', labelTone: 'text-[#888888]', valTone: `text-[24px] font-bold ${myDg > 0 ? 'text-emerald-400' : myDg < 0 ? 'text-red-400' : 'text-[#EDEDED]'}` },
         ].map(kpi => (
           <div key={kpi.label} className={`bg-[#0A0A0A] border ${kpi.border} rounded-xl p-3.5`}>
-            <span className={`text-[10px] font-mono uppercase ${kpi.labelTone}`}>{kpi.label}</span>
-            <div className={`font-mono mt-0.5 ${kpi.valTone}`}>{kpi.value}</div>
+            <span className={`text-[10px] font-semibold uppercase tracking-wide ${kpi.labelTone}`}>{kpi.label}</span>
+            <div className={`font-mono tabular-nums mt-0.5 ${kpi.valTone}`}>{kpi.value}</div>
             <span className="text-[11px] text-[#888888]">{kpi.sub}</span>
           </div>
         ))}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 bg-[#0A0A0A] p-1 rounded-lg border border-[#1F1F1F] text-[12px]">
+        <div className="flex flex-wrap items-center gap-1 bg-[#0A0A0A] p-1 rounded-lg border border-[#1F1F1F] text-[12px]">
           {[
             { id: 'split', label: 'Vista Completa (Tabla + Calendario)', icon: Trophy },
             { id: 'table', label: `Clasificación (${standings.length || 16} Equipos)`, icon: Trophy },
-            { id: 'calendar', label: 'Calendario Oficial (30 Jornadas)', icon: Calendar },
+            { id: 'calendar', label: 'Calendario Oficial', icon: Calendar },
+            { id: 'projection', label: 'Proyección de Liga', icon: TrendingUp },
           ].map(t => (
             <button
               key={t.id}
               type="button"
               onClick={() => setActiveSubView(t.id as any)}
-              className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
                 activeSubView === t.id ? 'bg-[#EDEDED] text-[#0A0A0A] font-semibold' : 'text-[#888888] hover:text-[#EDEDED]'
               }`}
             >
-              {t.label}
+              {t.id === 'projection' && <TrendingUp className="w-3.5 h-3.5" />}
+              <span>{t.label}</span>
             </button>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#888888]">
-          <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Ascenso Directo</span>
-          <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-sky-500" /> Playoff</span>
-          <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Descenso</span>
+          {zones.directPromotion > 0 && (
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              Ascenso Directo ({zones.directPromotion})
+            </span>
+          )}
+          {zones.playoff > 0 && (
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
+              Playoff ({zones.playoff})
+            </span>
+          )}
+          {zones.relegation > 0 && (
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+              Descenso ({zones.relegation})
+            </span>
+          )}
+          <StandingsZoneConfigPopover zones={zones} onSave={handleSaveZones} />
         </div>
       </div>
 
-      <div className={`grid gap-5 ${activeSubView === 'split' ? 'grid-cols-1 xl:grid-cols-12' : 'grid-cols-1'}`}>
-        {activeSubView !== 'calendar' && (
-          <div className={activeSubView === 'split' ? 'xl:col-span-7' : ''}>
-            <StandingsTableCard standings={standings} myClubName={myClubName} />
-          </div>
-        )}
-        {activeSubView !== 'table' && (
-          <div className={activeSubView === 'split' ? 'xl:col-span-5' : ''}>
-            <LeagueCalendarPanel seasonPlan={seasonPlan} myClubName={myClubName} teamId={activeTeam?.id} />
-          </div>
-        )}
-      </div>
+      {activeSubView === 'projection' ? (
+        <LeagueProjectionPanel
+          standings={standings}
+          myClubName={myClubName}
+          zones={zones}
+          seasonPlan={seasonPlan}
+          teamId={activeTeam?.id}
+        />
+      ) : (
+        <div className={`grid gap-5 ${activeSubView === 'split' ? 'grid-cols-1 xl:grid-cols-12' : 'grid-cols-1'}`}>
+          {activeSubView !== 'calendar' && (
+            <div className={activeSubView === 'split' ? 'xl:col-span-7' : ''}>
+              <StandingsTableCard standings={standings} myClubName={myClubName} zones={zones} />
+            </div>
+          )}
+          {activeSubView !== 'table' && (
+            <div className={activeSubView === 'split' ? 'xl:col-span-5' : ''}>
+              <LeagueCalendarPanel seasonPlan={seasonPlan} myClubName={myClubName} teamId={activeTeam?.id} />
+            </div>
+          )}
+        </div>
+      )}
 
       <RfafSyncModal isOpen={showConfigModal} onClose={() => setShowConfigModal(false)} initialTab="standings" onCalendarUpdated={loadPlan} />
     </div>

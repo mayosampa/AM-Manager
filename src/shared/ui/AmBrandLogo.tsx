@@ -97,15 +97,6 @@ export const AmBrandLogo: React.FC<AmBrandLogoProps> = ({
             >
               AM Manager
             </span>
-            <span
-              className={`${s.badge} font-mono font-semibold uppercase tracking-wider rounded border leading-none ${
-                isLight
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                  : 'bg-[#059669]/15 border-[#059669]/35 text-emerald-400'
-              }`}
-            >
-              PRO
-            </span>
           </div>
           {subtitle && (
             <p

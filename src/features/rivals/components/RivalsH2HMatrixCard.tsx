@@ -126,10 +126,14 @@ export const RivalsH2HMatrixCard: React.FC<RivalsH2HMatrixCardProps> = ({
                     <div className="text-[13px] font-medium text-[#EDEDED] truncate group-hover:text-white">
                       {rival.name}
                     </div>
-                    <div className="text-[10px] font-mono text-[#737373] truncate">
-                      {standing
-                        ? `${standing.pts} pts · ${standing.pj} PJ (${standing.pg}G-${standing.pe}E-${standing.pp}P)`
-                        : rival.stadium || 'Sin datos de tabla'}
+                    <div className="text-[10.5px] text-[#737373] truncate">
+                      {standing ? (
+                        <span className="font-mono tabular-nums">
+                          {standing.pts} pts · {standing.pj} PJ ({standing.pg}V · {standing.pe}E · {standing.pp}D)
+                        </span>
+                      ) : (
+                        rival.stadium || 'Sin datos de tabla'
+                      )}
                     </div>
                   </div>
                 </div>

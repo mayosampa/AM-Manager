@@ -94,20 +94,28 @@ export default defineConfig(() => {
           display: 'standalone',
           icons: [
             {
-              src: '/am-logo.svg',
-              sizes: 'any',
+              src: '/am-logo.svg?v=2',
+              sizes: '512x512',
               type: 'image/svg+xml',
-              purpose: 'any maskable',
+              purpose: 'any',
             },
             {
-              src: '/pwa-192x192.png',
+              src: '/pwa-192x192.png?v=2',
               sizes: '192x192',
               type: 'image/png',
+              purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/pwa-512x512.png?v=2',
               sizes: '512x512',
               type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png?v=2',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
             },
           ],
         },

@@ -98,7 +98,7 @@ export function HomeScreen({ onNavigate }: Props) {
       title: 'Día de Partido',
       desc: 'Convocatorias, alineación titular y cronómetro de acciones en directo.',
       icon: IconMatchDay,
-      meta: 'Match Hub',
+      meta: 'Convocatoria y acta',
     },
     {
       id: 'standings' as const,
@@ -214,23 +214,23 @@ export function HomeScreen({ onNavigate }: Props) {
         </div>
       </div>
 
-      {/* KPI Metrics Strip — Vercel Hairline Grid */}
+      {/* KPI Metrics Strip */}
       <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-[#1F1F1F] border border-[#1F1F1F] rounded-lg overflow-hidden">
         <div className="bg-[#0A0A0A] p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-mono uppercase tracking-wider text-[#777777]">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#777777]">
             Plantilla Total
           </span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl font-mono font-semibold text-[#EDEDED] tabular-nums">
               {totalRoster}
             </span>
-            <span className="text-[11px] font-mono text-[#555555]">fichas</span>
+            <span className="text-[11px] text-[#555555]">fichas</span>
           </div>
         </div>
 
         <div className="bg-[#0A0A0A] p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-[#777777]">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#777777]">
               Disponibles
             </span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
@@ -239,7 +239,7 @@ export function HomeScreen({ onNavigate }: Props) {
             <span className="text-2xl font-mono font-semibold text-[#EDEDED] tabular-nums">
               {availableCount}
             </span>
-            <span className="text-[11px] font-mono text-emerald-400">
+            <span className="text-[11px] font-mono tabular-nums text-emerald-400">
               {totalRoster > 0 ? `${Math.round((availableCount / totalRoster) * 100)}%` : '0%'}
             </span>
           </div>
@@ -247,7 +247,7 @@ export function HomeScreen({ onNavigate }: Props) {
 
         <div className="bg-[#0A0A0A] p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-[#777777]">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#777777]">
               Lesionados
             </span>
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
@@ -256,13 +256,13 @@ export function HomeScreen({ onNavigate }: Props) {
             <span className="text-2xl font-mono font-semibold text-[#EDEDED] tabular-nums">
               {injuredCount}
             </span>
-            <span className="text-[11px] font-mono text-[#666666]">bajas méd.</span>
+            <span className="text-[11px] text-[#666666]">bajas</span>
           </div>
         </div>
 
         <div className="bg-[#0A0A0A] p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-[#777777]">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#777777]">
               Sancionados
             </span>
             <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
@@ -271,13 +271,13 @@ export function HomeScreen({ onNavigate }: Props) {
             <span className="text-2xl font-mono font-semibold text-[#EDEDED] tabular-nums">
               {suspendedCount}
             </span>
-            <span className="text-[11px] font-mono text-[#666666]">no conv.</span>
+            <span className="text-[11px] text-[#666666]">no conv.</span>
           </div>
         </div>
 
         <div className="bg-[#0A0A0A] p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-[#777777]">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#777777]">
               Ausentes
             </span>
             <span className="w-1.5 h-1.5 rounded-full bg-zinc-500" />
@@ -286,19 +286,19 @@ export function HomeScreen({ onNavigate }: Props) {
             <span className="text-2xl font-mono font-semibold text-[#EDEDED] tabular-nums">
               {unavailableCount}
             </span>
-            <span className="text-[11px] font-mono text-[#666666]">permiso</span>
+            <span className="text-[11px] text-[#666666]">permiso</span>
           </div>
         </div>
 
         <div className="bg-[#0A0A0A] p-4 flex flex-col justify-between">
-          <span className="text-[11px] font-mono uppercase tracking-wider text-[#777777]">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#777777]">
             Biblioteca
           </span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl font-mono font-semibold text-[#EDEDED] tabular-nums">
               {savedExercises.length}
             </span>
-            <span className="text-[11px] font-mono text-[#555555]">tareas</span>
+            <span className="text-[11px] text-[#555555]">tareas</span>
           </div>
         </div>
       </section>
@@ -308,10 +308,10 @@ export function HomeScreen({ onNavigate }: Props) {
         onViewFullStandings={() => onNavigate('standings')}
       />
 
-      {/* Modules Grid — Monochrome Geist Cards */}
+      {/* Modules Grid */}
       <section>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-[12px] font-mono uppercase tracking-wider text-[#777777]">
+          <h2 className="text-[12px] font-semibold uppercase tracking-wider text-[#777777]">
             Módulos Principales
           </h2>
         </div>
@@ -328,7 +328,7 @@ export function HomeScreen({ onNavigate }: Props) {
                     <mod.icon className="w-4 h-4" />
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-mono text-[#666666]">{mod.meta}</span>
+                    <span className="text-[11px] text-[#666666]">{mod.meta}</span>
                     <ArrowUpRight className="w-4 h-4 text-[#444444] group-hover:text-[#EDEDED] transition-colors" />
                   </div>
                 </div>
@@ -424,10 +424,10 @@ export function HomeScreen({ onNavigate }: Props) {
                     </div>
 
                     <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="hidden sm:inline-block text-[11px] font-mono px-1.5 py-0.5 rounded border border-[#222222] bg-[#111111] text-[#888888]">
+                      <span className="hidden sm:inline-block text-[11px] px-1.5 py-0.5 rounded border border-[#222222] bg-[#111111] text-[#888888]">
                         {match.matchType || 'Liga'}
                       </span>
-                      <span className="text-[11px] font-mono text-[#666666] tabular-nums">
+                      <span className="text-[11px] text-[#666666]">
                         {new Date(match.date).toLocaleDateString('es-ES', {
                           day: '2-digit',
                           month: 'short',

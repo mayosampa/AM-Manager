@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Team, Player, Fine, StatMetricsConfig, DEFAULT_STAT_METRICS, SancionCompactaUrl, FedStandingRow, FedTeamRef, OfficialCompetitionLink } from '../types';
+import { StandingsZoneConfig } from '../features/rfaf/services/leagueProjectionService';
 import { db } from '../services/db';
 import { supabase } from '../services/supabase';
 import { cacheService } from '../services/cacheService';
@@ -50,6 +51,8 @@ export interface TeamSettings {
    * Vínculo directo por selectores de Competición, Grupo y Equipo (sin necesidad de pegar URLs).
    */
   officialCompetitionLink?: OfficialCompetitionLink;
+  /** Plazas configurables por equipo para zonas de Ascenso, Playoff y Descenso. */
+  standingsZones?: StandingsZoneConfig;
 }
 
 const DEFAULT_SETTINGS: TeamSettings = { crestUrl: '', defaultFormation: '4-3-3', statMetrics: DEFAULT_STAT_METRICS };

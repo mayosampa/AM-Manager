@@ -730,7 +730,7 @@ function LiveMatchInner({ squad, bench, onNavigate, onCancel, scheduledMatch, in
             type="button"
             onClick={handleExitSetup}
             className="absolute top-4 right-4 w-8 h-8 rounded-full bg-[#141416] border border-[#27272A] text-[#888888] hover:text-[#EDEDED] hover:bg-[#202024] flex items-center justify-center transition-colors cursor-pointer"
-            title="Cerrar y volver al Match Hub (Esc)"
+            title="Cerrar y volver a Día de Partido (Esc)"
           >
             <X className="w-4 h-4" />
           </button>

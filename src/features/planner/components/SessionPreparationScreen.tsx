@@ -23,6 +23,14 @@ import {
 import { SessionHeaderCard } from './SessionHeaderCard';
 import { SessionPhaseBlock } from './SessionPhaseBlock';
 import { SessionAttendanceAndNotesPanel } from './SessionAttendanceAndNotesPanel';
+import { SaveSessionTemplateModal } from './SaveSessionTemplateModal';
+import { RescheduleSessionModal } from './RescheduleSessionModal';
+import {
+  cloneCalendarSessionToDatePlan,
+  createTemplateFromDayPlan,
+  MicrocycleTag,
+  saveSessionTemplate,
+} from '../services/sessionLibraryService';
 import { OFFICIAL_COMMUNITY_EXERCISES } from '../../../services/officialCommunityExercises';
 import { renderTacticalThumbnail } from '../../../services/tacticalThumbnail';
 
@@ -70,6 +78,8 @@ export const SessionPreparationScreen: React.FC<SessionPreparationScreenProps> =
   const [exportingPdf, setExportingPdf] = useState(false);
   const [savingSession, setSavingSession] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showSaveTemplateModal, setShowSaveTemplateModal] = useState(false);
+  const [showRescheduleModal, setShowRescheduleModal] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [previewExercise, setPreviewExercise] = useState<PlannedExercise | null>(null);
 
@@ -479,6 +489,8 @@ export const SessionPreparationScreen: React.FC<SessionPreparationScreenProps> =
         onRequestDeleteSession={() => setShowDeleteConfirm(true)}
         onCopyWhatsapp={handleCopyWhatsapp}
         onExportPdf={handleExportPdf}
+        onOpenSaveTemplate={() => setShowSaveTemplateModal(true)}
+        onOpenReschedule={() => setShowRescheduleModal(true)}
       />
 
       {phases.map((phase, idx) => (
@@ -541,6 +553,63 @@ export const SessionPreparationScreen: React.FC<SessionPreparationScreenProps> =
           onClose={() => setPreviewExercise(null)}
         />
       )}
+
+      <SaveSessionTemplateModal
+        isOpen={showSaveTemplateModal}
+        defaultTitle={dayPlan.sessionTitle || `Sesión ${selectedDateKey}`}
+        defaultIntensity={dayPlan.intensity || 'Media'}
+        defaultNotes={dayPlan.notes || ''}
+        onClose={() => setShowSaveTemplateModal(false)}
+        onSave={async ({ title, microcycleTag, intensity, notes }) => {
+          const tpl = createTemplateFromDayPlan({
+            teamId: activeTeam?.id,
+            dayPlan,
+            title,
+            microcycleTag: microcycleTag as MicrocycleTag,
+            intensity,
+            notes,
+          });
+          await saveSessionTemplate(activeTeam?.id, tpl);
+          showToast('Sesión guardada en Biblioteca.');
+        }}
+      />
+
+      <RescheduleSessionModal
+        isOpen={showRescheduleModal}
+        sourceDateKey={selectedDateKey}
+        seasonPlan={seasonPlan}
+        teamId={activeTeam?.id}
+        onClose={() => setShowRescheduleModal(false)}
+        onConfirm={async ({ targetDateKey, mode }) => {
+          const clonedTarget = cloneCalendarSessionToDatePlan({
+            sourceDayPlan: dayPlan,
+            targetDateKey,
+            teamId: activeTeam?.id,
+            preserveAttendance: false,
+          });
+          const nextPlan: Record<string, DailyPlan> = {
+            ...seasonPlan,
+            [targetDateKey]: clonedTarget,
+          };
+          if (mode === 'move') {
+            nextPlan[selectedDateKey] = {
+              ...createEmptyDay(selectedDateKey, activeTeam?.id),
+              type: 'rest',
+              isRestDay: true,
+              isMatchDay: false,
+            };
+          }
+          setSeasonPlan(nextPlan);
+          await db.saveSeasonPlan(nextPlan, activeTeam?.id);
+          await db.flushSeasonPlan(activeTeam?.id);
+          onChangeDateKey(targetDateKey);
+          showToast(
+            mode === 'move'
+              ? `Sesión movida al ${targetDateKey}.`
+              : `Sesión duplicada en ${targetDateKey}.`,
+          );
+        }}
+      />
     </div>
   );
 };

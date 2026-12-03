@@ -10,7 +10,7 @@ import { RfafStandingsModal } from './RfafStandingsModal';
 
 interface RfafStandingsWidgetProps {
   upcomingRivalName?: string;
-  onOpenSyncModal: (tab?: 'squad' | 'calendar' | 'standings') => void;
+  onOpenSyncModal: (tab?: 'calendar' | 'standings') => void;
   onViewFullStandings?: () => void;
 }
 
@@ -59,7 +59,7 @@ export const RfafStandingsWidget: React.FC<RfafStandingsWidgetProps> = ({
                 {upcomingRivalName ? 'Comparativa en Clasificación' : 'Clasificación Actual'}
               </span>
               {compLabel && (
-                <span className="ml-2 text-[11px] font-mono text-[#888888]">
+                <span className="ml-2 text-[11px] text-[#888888]">
                   {compLabel} {groupLabel ? `· ${groupLabel}` : ''}
                 </span>
               )}
@@ -77,7 +77,7 @@ export const RfafStandingsWidget: React.FC<RfafStandingsWidgetProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onOpenSyncModal(standings.length > 0 ? 'standings' : 'squad')}
+              onClick={() => onOpenSyncModal(standings.length > 0 ? 'standings' : 'calendar')}
               className="h-7 px-2 rounded bg-[#141414] hover:bg-[#1E1E1E] border border-[#2A2A2A] text-[#A1A1AA] hover:text-[#EDEDED] text-[11px] flex items-center gap-1 cursor-pointer"
               title="Configurar o sincronizar competición"
             >
@@ -92,7 +92,7 @@ export const RfafStandingsWidget: React.FC<RfafStandingsWidgetProps> = ({
             <span>Conecta tu equipo a su grupo oficial para consultar tu posición, calendario y rivales.</span>
             <button
               type="button"
-              onClick={() => onOpenSyncModal('squad')}
+              onClick={() => onOpenSyncModal('calendar')}
               className="text-emerald-400 hover:underline font-medium cursor-pointer"
             >
               Vincular ahora →
@@ -101,31 +101,31 @@ export const RfafStandingsWidget: React.FC<RfafStandingsWidgetProps> = ({
         ) : upcomingRivalName ? (
           /* MODO DÍA DE PARTIDO: Comparativa compacta Nuestro Puesto vs Puesto Rival */
           <div className="pt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="px-3 py-2.5 rounded-lg bg-[#0E1411] border border-emerald-500/30 flex items-center justify-between">
+            <div className="px-3 py-2.5 rounded-lg bg-[#0E1411] border border-emerald-500/30 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[10px] font-mono uppercase text-emerald-400">Nuestro Equipo</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">Nuestro Equipo</div>
                 <div className="text-[13px] font-semibold text-[#EDEDED] truncate">{myRow ? myRow.equipo : myClubName}</div>
                 {myRow && (
-                  <div className="text-[11px] font-mono text-[#A1A1AA]">
-                    {myRow.pj} PJ · {myRow.pg}G-{myRow.pe}E-{myRow.pp}P · GF {myRow.gf}:{myRow.gc}
+                  <div className="text-[11px] font-mono tabular-nums text-[#A1A1AA]">
+                    {myRow.pj} PJ · {myRow.pg}V · {myRow.pe}E · {myRow.pp}D · GF {myRow.gf}:{myRow.gc}
                   </div>
                 )}
               </div>
               {myRow && (
                 <div className="text-right shrink-0 pl-2">
-                  <div className="text-[18px] font-mono font-bold text-emerald-400 leading-none">{myRow.posicion}º</div>
-                  <div className="text-[11px] font-mono text-[#EDEDED] mt-1">{myRow.puntos} pts</div>
+                  <div className="text-[18px] font-mono tabular-nums font-bold text-emerald-400 leading-none">{myRow.posicion}º</div>
+                  <div className="text-[11px] font-mono tabular-nums text-[#EDEDED] mt-1">{myRow.puntos} pts</div>
                 </div>
               )}
             </div>
 
-            <div className="px-3 py-2.5 rounded-lg bg-[#12100D] border border-amber-500/30 flex items-center justify-between">
+            <div className="px-3 py-2.5 rounded-lg bg-[#12100D] border border-amber-500/30 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[10px] font-mono uppercase text-amber-400">Rival de la Jornada</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-400">Rival de la Jornada</div>
                 <div className="text-[13px] font-semibold text-[#EDEDED] truncate">{rivalRow ? rivalRow.equipo : upcomingRivalName}</div>
                 {rivalRow ? (
-                  <div className="text-[11px] font-mono text-[#A1A1AA]">
-                    {rivalRow.pj} PJ · {rivalRow.pg}G-{rivalRow.pe}E-{rivalRow.pp}P · GF {rivalRow.gf}:{rivalRow.gc}
+                  <div className="text-[11px] font-mono tabular-nums text-[#A1A1AA]">
+                    {rivalRow.pj} PJ · {rivalRow.pg}V · {rivalRow.pe}E · {rivalRow.pp}D · GF {rivalRow.gf}:{rivalRow.gc}
                   </div>
                 ) : (
                   <div className="text-[11px] text-[#737373]">Sin datos en tabla</div>
@@ -133,8 +133,8 @@ export const RfafStandingsWidget: React.FC<RfafStandingsWidgetProps> = ({
               </div>
               {rivalRow && (
                 <div className="text-right shrink-0 pl-2">
-                  <div className="text-[18px] font-mono font-bold text-amber-400 leading-none">{rivalRow.posicion}º</div>
-                  <div className="text-[11px] font-mono text-[#EDEDED] mt-1">{rivalRow.puntos} pts</div>
+                  <div className="text-[18px] font-mono tabular-nums font-bold text-amber-400 leading-none">{rivalRow.posicion}º</div>
+                  <div className="text-[11px] font-mono tabular-nums text-[#EDEDED] mt-1">{rivalRow.puntos} pts</div>
                 </div>
               )}
             </div>
@@ -153,21 +153,21 @@ export const RfafStandingsWidget: React.FC<RfafStandingsWidgetProps> = ({
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className={`w-6 font-mono text-right ${isMine ? 'text-emerald-400 font-bold' : 'text-[#888888]'}`}>
+                    <span className={`w-6 font-mono tabular-nums text-right ${isMine ? 'text-emerald-400 font-bold' : 'text-[#888888]'}`}>
                       {row.posicion}º
                     </span>
                     <span className={`truncate ${isMine ? 'text-emerald-300 font-bold' : 'text-[#EDEDED]'}`}>
                       {row.equipo}
                     </span>
                     {isMine && (
-                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
+                      <span className="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 shrink-0">
                         Tú
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-4 shrink-0 font-mono text-[11px]">
+                  <div className="flex items-center gap-4 shrink-0 font-mono tabular-nums text-[11px]">
                     <span className="text-[#888888] hidden sm:inline">
-                      {row.pj} PJ ({row.pg}G-{row.pe}E-{row.pp}P)
+                      {row.pj} PJ ({row.pg}V · {row.pe}E · {row.pp}D)
                     </span>
                     <span className="text-[#888888] w-10 text-right hidden md:inline">
                       DG {dg > 0 ? `+${dg}` : dg}

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Calendar, CheckCircle2, Clock } from 'lucide-react';
 import { clubsMatch } from '../../../services/rfafConnectorService';
+import { formatSpanishShortDate } from '../../../shared/utils/dateFormatters';
 
 interface LeagueMatchItem {
   jornada: number;
@@ -121,24 +122,26 @@ export const LeagueCalendarPanel: React.FC<LeagueCalendarPanelProps> = ({
             const localMine = clubsMatch(m.local, myClubName);
             const visitMine = clubsMatch(m.visitante, myClubName);
             return (
-              <div key={`${m.jornada}_${m.fecha}`} className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[#0E0E0E] text-[12px]">
-                <div className="flex items-center gap-2.5 min-w-[125px]">
-                  <span className="px-2 py-0.5 rounded bg-[#141414] border border-[#262626] font-mono text-[11px] font-semibold text-emerald-400">
+              <div key={`${m.jornada}_${m.fecha}`} className="px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 sm:gap-3 hover:bg-[#0E0E0E] text-[12px]">
+                <div className="flex items-center gap-2 min-w-[100px] sm:min-w-[125px] shrink-0">
+                  <span className="px-2 py-0.5 rounded bg-[#141414] border border-[#262626] font-mono tabular-nums text-[11px] font-semibold text-emerald-400">
                     J{m.jornada}
                   </span>
-                  <span className="font-mono text-[11px] text-[#888888]">{m.fecha}</span>
+                  <span className="text-[11px] text-[#888888] whitespace-nowrap">
+                    {formatSpanishShortDate(m.fecha, true)}
+                  </span>
                 </div>
 
-                <div className="flex-1 flex items-center justify-center gap-3 min-w-0">
+                <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3 min-w-0">
                   <span className={`flex-1 text-right truncate ${localMine ? 'font-bold text-emerald-300' : 'text-[#EDEDED]'}`}>
                     {m.local}
                   </span>
                   {m.isPlayed && m.golesLocal !== undefined && m.golesVisitante !== undefined ? (
-                    <span className="px-2.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 font-mono font-bold text-emerald-300 text-[12px] shrink-0">
+                    <span className="px-2.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 font-mono tabular-nums font-bold text-emerald-300 text-[12px] shrink-0">
                       {m.golesLocal} - {m.golesVisitante}
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded bg-[#141414] border border-[#242424] font-mono text-[11px] text-[#737373] shrink-0">
+                    <span className="px-2 py-0.5 rounded bg-[#141414] border border-[#242424] font-mono tabular-nums text-[11px] text-[#737373] shrink-0">
                       {m.hora || 'vs'}
                     </span>
                   )}
@@ -147,13 +150,13 @@ export const LeagueCalendarPanel: React.FC<LeagueCalendarPanelProps> = ({
                   </span>
                 </div>
 
-                <div className="min-w-[90px] flex justify-end">
+                <div className="hidden sm:flex min-w-[90px] justify-end">
                   {m.isPlayed ? (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded">
                       <CheckCircle2 className="w-3 h-3" /> Jugado
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono text-[#888888] bg-[#121212] border border-[#222222] px-2 py-0.5 rounded">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#888888] bg-[#121212] border border-[#222222] px-2 py-0.5 rounded">
                       <Clock className="w-3 h-3" /> Pendiente
                     </span>
                   )}

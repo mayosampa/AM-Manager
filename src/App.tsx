@@ -272,9 +272,6 @@ export default function App() {
                   <span className="text-[13px] font-extrabold text-slate-900 tracking-tight truncate">
                     AM Manager
                   </span>
-                  <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 leading-none">
-                    PRO
-                  </span>
                 </div>
               </button>
 
@@ -432,7 +429,15 @@ export default function App() {
                   {activeView === 'history' && <MatchHistory onNavigate={setActiveView} />}
                   {activeView === 'rivals' && <RivalsScreen />}
                   {activeView === 'stats' && <PlayerStatistics />}
-                  {activeView === 'library' && <LibraryScreen onNavigate={setActiveView} />}
+                  {activeView === 'library' && (
+                    <LibraryScreen
+                      onNavigate={setActiveView}
+                      onOpenSessionPrep={(dateKey) => {
+                        setSelectedSessionDateKey(dateKey);
+                        setActiveView('session-prep');
+                      }}
+                    />
+                  )}
                   {activeView === 'calendar' && (
                     <TrainingPlanner
                       onOpenSessionPrep={(dateKey) => {

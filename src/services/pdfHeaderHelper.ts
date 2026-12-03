@@ -180,7 +180,7 @@ export function drawUnifiedPdfHeader(doc: jsPDF, options: UnifiedPdfHeaderOption
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(148, 163, 184);
-  doc.text('AM MANAGER · PRO SUITE', rightX, 10.5, { align: 'right' });
+  doc.text('AM MANAGER', rightX, 10.5, { align: 'right' });
 
   const dateLabel =
     options.dateStr ||

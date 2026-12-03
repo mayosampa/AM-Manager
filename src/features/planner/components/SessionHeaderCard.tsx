@@ -1,7 +1,9 @@
 import React from 'react';
 import {
   ArrowLeft,
+  BookmarkPlus,
   Calendar,
+  CalendarArrowUp,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -42,6 +44,8 @@ interface SessionHeaderCardProps {
   onRequestDeleteSession: () => void;
   onCopyWhatsapp: () => void;
   onExportPdf: () => void;
+  onOpenSaveTemplate?: () => void;
+  onOpenReschedule?: () => void;
 }
 
 export const SessionHeaderCard: React.FC<SessionHeaderCardProps> = ({
@@ -62,6 +66,8 @@ export const SessionHeaderCard: React.FC<SessionHeaderCardProps> = ({
   onRequestDeleteSession,
   onCopyWhatsapp,
   onExportPdf,
+  onOpenSaveTemplate,
+  onOpenReschedule,
 }) => {
   const parsedDate = parseISO(selectedDateKey);
   const weekStart = startOfWeek(parsedDate, { weekStartsOn: 1 });
@@ -155,6 +161,30 @@ export const SessionHeaderCard: React.FC<SessionHeaderCardProps> = ({
               <span>{copiedWa ? 'Copiado' : 'WhatsApp'}</span>
             </button>
 
+            {onOpenSaveTemplate && (
+              <button
+                type="button"
+                onClick={onOpenSaveTemplate}
+                className="h-9 px-3 rounded-lg bg-[#16161A] hover:bg-[#222228] border border-[#32323A] text-[#EDEDED] text-[12px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Guardar esta sesión como plantilla reutilizable en Biblioteca"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Guardar en Biblioteca</span>
+              </button>
+            )}
+
+            {onOpenReschedule && (
+              <button
+                type="button"
+                onClick={onOpenReschedule}
+                className="h-9 px-3 rounded-lg bg-[#16161A] hover:bg-[#222228] border border-[#32323A] text-[#EDEDED] text-[12px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Mover o duplicar esta sesión a otra fecha"
+              >
+                <CalendarArrowUp className="w-3.5 h-3.5 text-sky-400" />
+                <span>Replanificar</span>
+              </button>
+            )}
+
             <div className="hidden sm:block w-px h-5 bg-[#26262C] mx-0.5" />
 
             <button
@@ -183,7 +213,7 @@ export const SessionHeaderCard: React.FC<SessionHeaderCardProps> = ({
                   key={dk}
                   type="button"
                   onClick={() => onSelectDateKey(dk)}
-                  className={`h-8 px-2.5 rounded-md text-[11.5px] font-mono flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+                  className={`h-8 px-2.5 rounded-md text-[11.5px] font-medium flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
                     isSelected
                       ? 'bg-[#EDEDED] border-white text-[#0A0A0A] font-semibold shadow-sm'
                       : 'bg-[#101013] border-[#222228] text-[#D4D4D8] hover:text-white hover:bg-[#18181D] hover:border-[#32323A]'
@@ -203,7 +233,7 @@ export const SessionHeaderCard: React.FC<SessionHeaderCardProps> = ({
       <div className="bg-[#0A0A0A] border border-[#1F1F1F] rounded-xl p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#181818]">
           <div>
-            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-emerald-400">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
               <Calendar className="w-3.5 h-3.5" />
               <span>{formattedDayTitle}</span>
             </div>
@@ -214,28 +244,32 @@ export const SessionHeaderCard: React.FC<SessionHeaderCardProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div className="px-3 py-1.5 rounded-lg bg-[#0F0F12] border border-[#1F1F24]">
-              <span className="text-[10px] font-mono text-[#737373] uppercase flex items-center gap-1">
+              <span className="text-[10px] font-medium text-[#737373] uppercase flex items-center gap-1">
                 <Clock className="w-3 h-3 text-emerald-400" /> Duración Total
               </span>
-              <div className="text-[15px] font-mono font-bold text-[#EDEDED]">{totalMinutes} min</div>
+              <div className="text-[15px] font-bold text-[#EDEDED]">
+                <span className="font-mono tabular-nums">{totalMinutes}</span> min
+              </div>
             </div>
             <div className="px-3 py-1.5 rounded-lg bg-[#0F0F12] border border-[#1F1F24]">
-              <span className="text-[10px] font-mono text-[#737373] uppercase flex items-center gap-1">
+              <span className="text-[10px] font-medium text-[#737373] uppercase flex items-center gap-1">
                 <Layers className="w-3 h-3 text-sky-400" /> Nº Ejercicios
               </span>
-              <div className="text-[15px] font-mono font-bold text-[#EDEDED]">{exercisesCount} tareas</div>
+              <div className="text-[15px] font-bold text-[#EDEDED]">
+                <span className="font-mono tabular-nums">{exercisesCount}</span> tareas
+              </div>
             </div>
             <div className="px-3 py-1.5 rounded-lg bg-[#0F0F12] border border-[#1F1F24]">
-              <span className="text-[10px] font-mono text-[#737373] uppercase flex items-center gap-1">
+              <span className="text-[10px] font-medium text-[#737373] uppercase flex items-center gap-1">
                 <Flame className="w-3 h-3 text-amber-400" /> Intensidad / RPE
               </span>
-              <div className="text-[15px] font-mono font-bold text-amber-300">{intensity}</div>
+              <div className="text-[15px] font-bold text-amber-300">{intensity}</div>
             </div>
             <div className="px-3 py-1.5 rounded-lg bg-[#0F0F12] border border-[#1F1F24]">
-              <span className="text-[10px] font-mono text-[#737373] uppercase flex items-center gap-1">
+              <span className="text-[10px] font-medium text-[#737373] uppercase flex items-center gap-1">
                 <Users className="w-3 h-3 text-emerald-400" /> Asistentes Hoy
               </span>
-              <div className="text-[15px] font-mono font-bold text-emerald-400">
+              <div className="text-[15px] font-mono tabular-nums font-bold text-emerald-400">
                 {attendeesCount} / {rosterCount}
               </div>
             </div>

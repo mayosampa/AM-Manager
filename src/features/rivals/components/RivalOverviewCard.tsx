@@ -47,10 +47,14 @@ export const RivalOverviewCard: React.FC<RivalOverviewCardProps> = ({
             </span>
             <div className="min-w-0">
               <h3 className="text-[14px] font-semibold text-[#EDEDED] truncate">{rival.name}</h3>
-              <p className="text-[11px] font-mono text-[#737373] truncate">
-                {standing
-                  ? `${standing.pts} pts · ${standing.pg}G-${standing.pe}E-${standing.pp}P · GF ${standing.gf}:${standing.gc}`
-                  : rival.stadium || 'Sin datos de clasificación'}
+              <p className="text-[11px] text-[#737373] truncate">
+                {standing ? (
+                  <span className="font-mono tabular-nums">
+                    {standing.pts} pts · {standing.pg}V · {standing.pe}E · {standing.pp}D · GF {standing.gf}:{standing.gc}
+                  </span>
+                ) : (
+                  rival.stadium || 'Sin datos de clasificación'
+                )}
               </p>
             </div>
           </div>
