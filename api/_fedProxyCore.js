@@ -6,12 +6,13 @@
  * no se publican como endpoint en Vercel.
  *
  * Seguridad: NO es un proxy abierto. Solo permite GET por HTTPS a las páginas públicas
- * de consulta de competición (jornada, calendario, clasificación y login de sesión pública)
- * de la plataforma federativa (exclusivamente datos de clubes/competiciones, nunca fichas personales),
+ * de consulta de competición (jornada, calendario y clasificación) de la plataforma federativa
+ * (exclusivamente datos de clubes/competiciones, nunca fichas personales),
  * bloquea hosts locales/privados y limita tamaño y tiempo.
  */
 
-const ALLOWED_PAGE = /^\/pnfg\/(NPcd\/NFG_(VisCalendario_Vis|CmpJornada|VisClasificacion|CmpClasificacion)|NLogin)$/i;
+const ALLOWED_PAGE = /^\/pnfg\/NPcd\/NFG_(VisCalendario_Vis|CmpJornada|VisClasificacion|CmpClasificacion)$/i;
+const ALLOWED_REDIRECT_PAGE = /^\/pnfg\/(NPcd\/NFG_(VisCalendario_Vis|CmpJornada|VisClasificacion|CmpClasificacion)|NPcd\/NLogin|NLogin)$/i;
 const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|169\.254\.|\[?::1\]?$|\[?fe80:|\[?fc00:|\[?fd00:)/i;
 const ALLOWED_HOSTS = new Set([
   'www.rfaf.es',
@@ -31,9 +32,11 @@ const MAX_BYTES = 4 * 1024 * 1024;
 const TIMEOUT_MS = 14000;
 
 export class FedProxyError extends Error {
-  constructor(message, status = 400) {
+  constructor(message, status = 400, details = {}) {
     super(message);
     this.status = status;
+    this.upstreamStatus = details.upstreamStatus ?? null;
+    this.reason = details.reason ?? null;
   }
 }
 
@@ -106,8 +109,8 @@ function isValidCompetitionHtml(text) {
 
 /**
  * Descarga la página validada manteniendo una jarra de cookies en memoria durante el apretón de manos
- * (`302 -> /pnfg/NLogin -> 302 -> NFG_...`) directamente contra el servidor federativo,
- * sin delegar peticiones en relays ni terceros externos.
+ * Novanet (`302 -> /pnfg/NLogin -> 302 -> NFG_...` o handshake explícito en `/pnfg/NPcd/NLogin`)
+ * directamente contra el servidor federativo, sin delegar peticiones en relays ni terceros externos.
  */
 export async function fetchFederationPage(raw) {
   const initialUrl = validateFederationUrl(raw);
@@ -127,101 +130,236 @@ export async function fetchFederationPage(raw) {
     }
   };
 
-  const buildHeaders = () => {
+  const buildHeaders = referer => {
     const cookieStr = Array.from(cookieJar.entries())
       .map(([k, v]) => `${k}=${v}`)
       .join('; ');
     return {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+      Accept:
+        'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+      'Accept-Language': 'es-ES,es;q=0.9',
+      Referer: referer || `${initialUrl.origin}/`,
+      'Upgrade-Insecure-Requests': '1',
+      'Sec-Fetch-Dest': 'document',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Site': 'same-origin',
+      'Sec-Fetch-User': '?1',
+      'Sec-Ch-Ua': '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+      'Sec-Ch-Ua-Mobile': '?0',
+      'Sec-Ch-Ua-Platform': '"Windows"',
       'Cache-Control': 'no-cache',
+      Pragma: 'no-cache',
       ...(cookieStr ? { Cookie: cookieStr } : {}),
     };
   };
 
-  try {
-    let decoded = '';
+  const followWithCookies = async (startUrl, initialReferer) => {
+    let currentUrl = startUrl;
+    let currentReferer = initialReferer || `${initialUrl.origin}/`;
 
-    // 1. Intento directo con jarra de cookies (óptimo en entorno local / IPs residenciales)
-    try {
-      let currentUrl = initialUrl.toString();
-      let finalResponse = null;
+    for (let hop = 0; hop < 6; hop++) {
+      const res = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: buildHeaders(currentReferer),
+      });
 
-      for (let hop = 0; hop < 6; hop++) {
-        const res = await fetch(currentUrl, {
-          method: 'GET',
-          redirect: 'manual',
-          signal: controller.signal,
-          headers: buildHeaders(),
-        });
+      storeCookies(res.headers);
 
-        storeCookies(res.headers);
-
-        if (res.status >= 300 && res.status < 400) {
-          const loc = res.headers.get('location');
-          if (!loc) {
-            finalResponse = res;
-            break;
-          }
-          const nextUrl = new URL(loc, currentUrl);
-          if (
-            nextUrl.protocol !== 'https:' ||
-            nextUrl.port !== '' ||
-            nextUrl.hostname !== initialUrl.hostname ||
-            !ALLOWED_PAGE.test(nextUrl.pathname)
-          ) {
-            break;
-          }
-          currentUrl = nextUrl.toString();
-          continue;
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        // Drenar cuerpo para liberar conexión HTTP
+        await res.arrayBuffer().catch(() => {});
+        if (!loc) {
+          return {
+            ok: false,
+            status: res.status,
+            html: '',
+            byteLength: 0,
+            reason: `redirect_${res.status}_without_location`,
+          };
         }
-
-        finalResponse = res;
-        break;
+        let nextUrl;
+        try {
+          nextUrl = new URL(loc, currentUrl);
+        } catch {
+          return {
+            ok: false,
+            status: res.status,
+            html: '',
+            byteLength: 0,
+            reason: `invalid_redirect_location`,
+          };
+        }
+        if (
+          nextUrl.protocol !== 'https:' ||
+          nextUrl.port !== '' ||
+          nextUrl.hostname !== initialUrl.hostname ||
+          !ALLOWED_REDIRECT_PAGE.test(nextUrl.pathname)
+        ) {
+          return {
+            ok: false,
+            status: res.status,
+            html: '',
+            byteLength: 0,
+            reason: `redirect_disallowed:${nextUrl.hostname}${nextUrl.pathname}`,
+          };
+        }
+        currentReferer = currentUrl;
+        currentUrl = nextUrl.toString();
+        continue;
       }
 
-      if (finalResponse && finalResponse.ok) {
-        const declaredLen = Number(finalResponse.headers.get('content-length') || 0);
-        if (declaredLen <= MAX_BYTES) {
-          let bytes = new Uint8Array(await finalResponse.arrayBuffer());
-          if (bytes.byteLength <= MAX_BYTES) {
-            decoded = decodeBytes(bytes, detectCharset(finalResponse.headers.get('content-type'), bytes));
-          }
-        }
-
-        if (!isValidCompetitionHtml(decoded) && cookieJar.size > 0) {
-          const retryRes = await fetch(initialUrl.toString(), {
-            method: 'GET',
-            redirect: 'manual',
-            signal: controller.signal,
-            headers: buildHeaders(),
-          });
-          const retryDeclaredLen = Number(retryRes.headers.get('content-length') || 0);
-          if (retryRes.ok && retryDeclaredLen <= MAX_BYTES) {
-            const retryBytes = new Uint8Array(await retryRes.arrayBuffer());
-            if (retryBytes.byteLength <= MAX_BYTES) {
-              decoded = decodeBytes(retryBytes, detectCharset(retryRes.headers.get('content-type'), retryBytes));
-            }
-          }
-        }
+      const declaredLen = Number(res.headers.get('content-length') || 0);
+      if (declaredLen > MAX_BYTES) {
+        return {
+          ok: false,
+          status: res.status,
+          html: '',
+          byteLength: declaredLen,
+          reason: `response_too_large:${declaredLen}`,
+        };
       }
-    } catch {
-      // Capturamos debajo para devolver error limpio sin relays externos
+
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength > MAX_BYTES) {
+        return {
+          ok: false,
+          status: res.status,
+          html: '',
+          byteLength: bytes.byteLength,
+          reason: `response_too_large:${bytes.byteLength}`,
+        };
+      }
+
+      const html = decodeBytes(bytes, detectCharset(res.headers.get('content-type'), bytes));
+
+      if (!res.ok) {
+        return {
+          ok: false,
+          status: res.status,
+          html,
+          byteLength: bytes.byteLength,
+          reason: `upstream_http_${res.status}`,
+        };
+      }
+
+      if (html.includes('No se ha aceptado el cookie')) {
+        return {
+          ok: false,
+          status: res.status,
+          html,
+          byteLength: bytes.byteLength,
+          reason: 'cookie_not_accepted',
+        };
+      }
+
+      if (bytes.byteLength === 0) {
+        return {
+          ok: false,
+          status: res.status,
+          html: '',
+          byteLength: 0,
+          reason: 'empty_body_0_bytes',
+        };
+      }
+
+      if (!isValidCompetitionHtml(html)) {
+        return {
+          ok: false,
+          status: res.status,
+          html,
+          byteLength: bytes.byteLength,
+          reason: `invalid_competition_html_bytes_${bytes.byteLength}`,
+        };
+      }
+
+      return {
+        ok: true,
+        status: res.status,
+        html,
+        byteLength: bytes.byteLength,
+        reason: 'ok',
+      };
     }
 
-    if (isValidCompetitionHtml(decoded)) {
-      return decoded;
+    return {
+      ok: false,
+      status: null,
+      html: '',
+      byteLength: 0,
+      reason: 'too_many_redirects',
+    };
+  };
+
+  let lastResult = { ok: false, status: null, html: '', byteLength: 0, reason: 'unknown' };
+
+  try {
+    // 1. Intento directo siguiendo redirecciones y guardando JSESSIONID
+    try {
+      lastResult = await followWithCookies(initialUrl.toString(), `${initialUrl.origin}/`);
+      if (lastResult.ok) {
+        return lastResult.html;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      lastResult = {
+        ok: false,
+        status: null,
+        html: '',
+        byteLength: 0,
+        reason: `network_error:${err?.cause?.code || err?.message || 'fetch_failed'}`,
+      };
+    }
+
+    // 2. Handshake previo explícito contra Novanet NLogin para obtener Set-Cookie y reintentar
+    try {
+      await followWithCookies(`${initialUrl.origin}/pnfg/NPcd/NLogin`, `${initialUrl.origin}/`);
+      if (cookieJar.size === 0) {
+        await followWithCookies(`${initialUrl.origin}/pnfg/NLogin`, `${initialUrl.origin}/`);
+      }
+
+      const attempt2 = await followWithCookies(
+        initialUrl.toString(),
+        `${initialUrl.origin}/pnfg/NPcd/NLogin`
+      );
+      if (attempt2.ok) {
+        return attempt2.html;
+      }
+      lastResult = attempt2;
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      lastResult = {
+        ok: false,
+        status: lastResult.status,
+        html: '',
+        byteLength: 0,
+        reason: `handshake_error:${err?.cause?.code || err?.message || 'fetch_failed'}`,
+      };
     }
 
     throw new FedProxyError(
-      'La web federativa no devolvió datos válidos o bloqueó la conexión directa. Puedes copiar y pegar el contenido manualmente en el cuadro de texto.',
-      502
+      'La web federativa no devolvió datos válidos o rechazó la conexión directa. Puedes copiar y pegar el contenido manualmente en el cuadro de texto.',
+      502,
+      {
+        upstreamStatus: lastResult.status,
+        reason: lastResult.reason,
+      }
     );
   } catch (err) {
     if (err instanceof FedProxyError) throw err;
-    throw new FedProxyError('La web de la competición no respondió a tiempo.', 504);
+    const isAbort = err?.name === 'AbortError';
+    throw new FedProxyError(
+      'La web de la competición no respondió a tiempo.',
+      504,
+      {
+        upstreamStatus: lastResult.status,
+        reason: isAbort ? 'upstream_timeout' : `unexpected_error:${err?.message || 'unknown'}`,
+      }
+    );
   } finally {
     clearTimeout(timer);
   }

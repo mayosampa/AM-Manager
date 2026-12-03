@@ -156,6 +156,8 @@ export default async function handler(req, res) {
     res.end(
       JSON.stringify({
         error: isKnown ? err.message : 'Error inesperado leyendo la competición.',
+        ...(isKnown && err.upstreamStatus !== null ? { upstreamStatus: err.upstreamStatus } : {}),
+        ...(isKnown && err.reason ? { reason: err.reason } : {}),
       })
     );
   }

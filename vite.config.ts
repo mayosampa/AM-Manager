@@ -18,7 +18,15 @@ const federationProxyDev = (): Plugin => ({
       } catch (err: any) {
         res.statusCode = err?.status || 500;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ error: err?.message || 'Error leyendo la competición.' }));
+        res.end(
+          JSON.stringify({
+            error: err?.message || 'Error leyendo la competición.',
+            ...(err?.upstreamStatus !== undefined && err?.upstreamStatus !== null
+              ? { upstreamStatus: err.upstreamStatus }
+              : {}),
+            ...(err?.reason ? { reason: err.reason } : {}),
+          })
+        );
       }
     });
   },
