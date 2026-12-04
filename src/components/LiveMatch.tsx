@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { Player, MatchEvent, EventType, MatchTeamStats, TeamSideStats } from '../types';
 import { useTeam } from '../context/TeamContext';
-import { Play, Pause, Goal, Handshake, ArrowRightLeft, Square, Trash2, Edit3, BarChart2, Plus, Minus, Crosshair, CircleOff, Flag, AlertTriangle, AlertOctagon, Shield, Swords, X, ChevronLeft, Users, Clock, Loader2, Settings2, CheckCircle2 } from 'lucide-react';
+import { Play, Pause, Pencil, Goal, Handshake, ArrowRightLeft, Square, Trash2, Edit3, BarChart2, Plus, Minus, Crosshair, CircleOff, Flag, AlertTriangle, AlertOctagon, Shield, Swords, X, ChevronLeft, Users, Clock, Loader2, Settings2, CheckCircle2 } from 'lucide-react';
 import { db, matchSessionKey } from '../services/db';
 import { RivalSelector } from '../features/rivals/components/RivalSelector';
 import { MetricsConfigModal } from '../shared/ui/MetricsConfigModal';
+import { QuickMatchBoardModal } from '../features/tactical-board/components/QuickMatchBoardModal';
 
 const DEFAULT_TEAM_STATS: MatchTeamStats = {
   myTeam: { shotsOnTarget: 0, shotsOffTarget: 0, corners: 0, fouls: 0, offsides: 0, yellowCards: 0, redCards: 0, possession: 50 },
@@ -102,6 +103,7 @@ function LiveMatchInner({ squad, bench, onNavigate, onCancel, scheduledMatch, in
   const [score, setScore] = useState(() => loadState('score', { home: 0, away: 0 }));
   const [events, setEvents] = useState<MatchEvent[]>(() => loadState('events', []));
   const [teamStats, setTeamStats] = useState<MatchTeamStats>(() => loadState('teamStats', DEFAULT_TEAM_STATS));
+  const [showTacticalBoardModal, setShowTacticalBoardModal] = useState(false);
 
   // --- Modal / Sub State ---
   const [pendingEvent, setPendingEvent] = useState<EventType | null>(null);
@@ -992,6 +994,15 @@ function LiveMatchInner({ squad, bench, onNavigate, onCancel, scheduledMatch, in
               ■ Finalizar Partido
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setShowTacticalBoardModal(true)}
+            className="h-8 sm:h-9 px-3 bg-[#059669] hover:bg-emerald-600 text-white text-xs font-bold rounded-md transition-all flex items-center gap-1.5 cursor-pointer shadow-sm shrink-0"
+            title="Abrir Pizarra Táctica con Lápiz a mano alzada"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span>Pizarra</span>
+          </button>
         </div>
       </div>
 
@@ -2178,6 +2189,11 @@ function LiveMatchInner({ squad, bench, onNavigate, onCancel, scheduledMatch, in
       )}
 
       <MetricsConfigModal isOpen={isMetricsModalOpen} onClose={() => setIsMetricsModalOpen(false)} />
+      <QuickMatchBoardModal
+        isOpen={showTacticalBoardModal}
+        onClose={() => setShowTacticalBoardModal(false)}
+        matchTitle={`${matchConfig.myTeamName} vs ${matchConfig.opponent}`}
+      />
     </div>
   );
 }

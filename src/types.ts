@@ -31,12 +31,14 @@ export interface DrawingPath {
   type: 'freehand' | 'arrow' | 'dashed' | 'pass' | 'dribble' | 'run' | 'shot' | 'block';
   /**
    * Straight arrow: [start, end]. Curved arrow (`curved: true`): [start, control, end]
-   * (quadratic Bézier). Legacy exercises may still hold raw freehand polylines; the
-   * renderer fits them to a clean curve on the fly.
+   * (quadratic Bézier). Freehand strokes (`type: 'freehand'`) store a simplified
+   * normalized polyline in [0..100] pitch percentages.
    */
   points: Point[];
   color: string;
   curved?: boolean;
+  strokeWidth?: number;
+  isFreehand?: boolean;
 }
 
 export interface GeometricShape {
@@ -58,6 +60,7 @@ export interface BoardState {
   currentTool: ToolMode;
   currentPathType: DrawingPath['type'];
   drawingColor: string;
+  strokeWidth?: number;
   laneOverlay: LaneOverlayType;
   arrowMode?: ArrowMode;
 }

@@ -3,7 +3,7 @@ import { BoardState, BoardToken, Point, ToolMode, DrawingPath, GeometricShape, S
 import { useSession } from '../../../context/SessionContext';
 import { useTeam } from '../../../context/TeamContext';
 import { cacheService } from '../../../services/cacheService';
-import { fitStroke, strokeToPoints, buildPathGeometry, findPathAt, resolveStroke, getPathMidpointPx, Stroke } from '../utils/arrowGeometry';
+import { fitStroke, strokeToPoints, buildPathGeometry, findPathAt, resolveStroke, getPathMidpointPx, simplifyFreehandPoints, buildFreehandSvgPath, Stroke } from '../utils/arrowGeometry';
 import { FORMATIONS, toOwnHalf, findFreeSlot } from '../constants/formations';
 
 /** Minimum pointer travel (in % of pitch) before a new freehand point is recorded. */
@@ -18,28 +18,36 @@ const uid = () => Math.random().toString(36).substring(2, 9);
  * NOTHING goes through React state. Pointer data is written into refs and painted
  * imperatively once per animation frame (rAF). React state is committed ONCE on pointerup.
  */
-export function useBoardManager() {
+export interface UseBoardManagerOptions {
+  isolated?: boolean;
+  initialFreehand?: boolean;
+}
+
+export function useBoardManager(options: UseBoardManagerOptions = {}) {
+  const { isolated = false, initialFreehand = false } = options;
   const { loadedExercise, clearLoadedExercise } = useSession();
   const { activeTeam } = useTeam();
   const isF7 = activeTeam?.modality === 'F7';
   const boardRef = useRef<HTMLDivElement>(null);
 
   // The board ALWAYS starts empty: teams are invoked on demand.
-  const [boardState, setBoardState] = useState<BoardState>({
+  const [boardState, setBoardState] = useState<BoardState>(() => ({
     tokens: [],
     paths: [],
     shapes: [],
     selectedTokenId: null,
     selectedShapeId: null,
     selectedPathId: null,
-    currentTool: 'pointer',
-    currentPathType: 'pass',
-    drawingColor: '#ffffff',
+    currentTool: initialFreehand ? 'draw' : 'pointer',
+    currentPathType: initialFreehand ? 'freehand' : 'pass',
+    drawingColor: initialFreehand ? '#eab308' : '#ffffff',
+    strokeWidth: 3.5,
     laneOverlay: 'none',
     arrowMode: 'straight'
-  });
+  }));
 
   const [savedScenes, setSavedScenes] = useState<SavedScene[]>(() => {
+    if (isolated) return [];
     const initialScenes = loadedExercise?.scenes || (loadedExercise as any)?.frames;
     if (initialScenes) {
       return initialScenes
@@ -62,8 +70,10 @@ export function useBoardManager() {
   });
 
   useEffect(() => {
-    cacheService.set('am_manager_scenes', savedScenes);
-  }, [savedScenes]);
+    if (!isolated) {
+      cacheService.set('am_manager_scenes', savedScenes);
+    }
+  }, [savedScenes, isolated]);
 
   const [exerciseMeta, setExerciseMeta] = useState<{
     id?: string;
@@ -87,10 +97,11 @@ export function useBoardManager() {
 
   // Sync when loading an exercise from Library
   useEffect(() => {
+    if (isolated) return;
     if (loadedExercise) {
       const incomingScenes = loadedExercise.scenes || (loadedExercise as any).frames || [];
       const initialBoard = loadedExercise.boardState || incomingScenes[0]?.state;
-      if (initialBoard) setBoardState(initialBoard);
+      if (initialBoard) setBoardState({ strokeWidth: 3.5, ...initialBoard });
       if (incomingScenes.length > 0) {
         setSavedScenes(
           incomingScenes
@@ -115,14 +126,14 @@ export function useBoardManager() {
       });
       clearLoadedExercise(); // Consume it once loaded
     }
-  }, [loadedExercise, clearLoadedExercise]);
+  }, [loadedExercise, clearLoadedExercise, isolated]);
 
   useEffect(() => {
     // Reset to an EMPTY pitch when modality changes (unless an exercise is being loaded)
-    if (!loadedExercise) {
+    if (!isolated && !loadedExercise) {
       setBoardState(prev => ({ ...prev, tokens: [], paths: [], shapes: [], selectedTokenId: null, selectedShapeId: null }));
     }
-  }, [activeTeam?.modality]);
+  }, [activeTeam?.modality, isolated]);
 
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -147,40 +158,46 @@ export function useBoardManager() {
   const tokensRef    = useRef(boardState.tokens);
   const pathsRef     = useRef(boardState.paths);
   const shapesRef    = useRef(boardState.shapes);
-  const toolRef      = useRef(boardState.currentTool);
-  const pathTypeRef  = useRef(boardState.currentPathType);
-  const arrowModeRef = useRef<ArrowMode>(boardState.arrowMode || 'straight');
-  tokensRef.current    = boardState.tokens;
-  pathsRef.current     = boardState.paths;
-  shapesRef.current    = boardState.shapes;
-  toolRef.current      = boardState.currentTool;
-  pathTypeRef.current  = boardState.currentPathType;
-  arrowModeRef.current = boardState.arrowMode || 'straight';
+  const toolRef        = useRef(boardState.currentTool);
+  const pathTypeRef    = useRef(boardState.currentPathType);
+  const arrowModeRef   = useRef<ArrowMode>(boardState.arrowMode || 'straight');
+  const strokeWidthRef = useRef<number>(boardState.strokeWidth || 3.5);
+  tokensRef.current      = boardState.tokens;
+  pathsRef.current       = boardState.paths;
+  shapesRef.current      = boardState.shapes;
+  toolRef.current        = boardState.currentTool;
+  pathTypeRef.current    = boardState.currentPathType;
+  arrowModeRef.current   = boardState.arrowMode || 'straight';
+  strokeWidthRef.current = boardState.strokeWidth || 3.5;
 
-  // Lightweight undo history stack (stores up to 40 snapshots of tokens, paths, shapes)
-  const historyRef = useRef<Array<{
-    tokens: BoardToken[];
-    paths: DrawingPath[];
-    shapes: GeometricShape[];
-  }>>([]);
+  // Lightweight undo/redo history stacks (store up to 40 snapshots of tokens, paths, shapes)
+  type BoardSnapshot = { tokens: BoardToken[]; paths: DrawingPath[]; shapes: GeometricShape[] };
+  const cloneSnapshot = (toks: BoardToken[], pths: DrawingPath[], shps: GeometricShape[]): BoardSnapshot => ({
+    tokens: (toks || []).map(t => ({ ...t, position: { ...t.position } })),
+    paths: (pths || []).map(p => ({ ...p, points: (p.points || []).map(pt => ({ ...pt })) })),
+    shapes: (shps || []).map(s => ({ ...s, points: (s.points || []).map(pt => ({ ...pt })) })),
+  });
+  const historyRef = useRef<BoardSnapshot[]>([]);
+  const redoRef    = useRef<BoardSnapshot[]>([]);
+  const [historyCounts, setHistoryCounts] = useState({ undo: 0, redo: 0 });
 
   const pushHistorySnapshot = useCallback(() => {
-    const snap = {
-      tokens: (tokensRef.current || []).map(t => ({ ...t, position: { ...t.position } })),
-      paths: (pathsRef.current || []).map(p => ({ ...p, points: (p.points || []).map(pt => ({ ...pt })) })),
-      shapes: (shapesRef.current || []).map(s => ({ ...s, points: (s.points || []).map(pt => ({ ...pt })) })),
-    };
+    const snap = cloneSnapshot(tokensRef.current, pathsRef.current, shapesRef.current);
     historyRef.current = [...historyRef.current.slice(-39), snap];
+    redoRef.current = [];
+    setHistoryCounts({ undo: historyRef.current.length, redo: 0 });
   }, []);
 
   // Drag offset from token center so large tactical notes never jump when grabbed by their header or corner
   const dragOffsetRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
 
-  // Imperative arrow editing (move whole arrow or drag start / end / control handles)
+  // Imperative arrow / path editing (move whole path or drag start / end / control handles)
   const editingPathRef = useRef<{
     id: string;
     mode: 'start' | 'end' | 'control' | 'body';
     initialStroke: Stroke;
+    initialPoints?: Point[];
+    currentPoints?: Point[];
     startPointer: Point;
     currentStroke: Stroke;
     type: DrawingPath['type'];
@@ -454,6 +471,15 @@ export function useBoardManager() {
     const pathEl = livePathRef.current;
     if (!rect || !pathEl) return;
     const pts = draftPointsRef.current;
+    if (pts.length === 0) return;
+
+    if (pathTypeRef.current === 'freehand') {
+      const d = buildFreehandSvgPath(pts, rect.width, rect.height);
+      pathEl.setAttribute('d', d);
+      if (liveHeadRef.current) liveHeadRef.current.setAttribute('points', '');
+      return;
+    }
+
     if (pts.length < 2) return;
     const isCurve = arrowModeRef.current === 'curve';
     const stroke = fitStroke(pts, isCurve);
@@ -473,7 +499,7 @@ export function useBoardManager() {
     const rect = boardRectRef.current;
     if (!edit || !rect || rect.width <= 0 || rect.height <= 0) return;
 
-    const { id, currentStroke, type } = edit;
+    const { id, currentStroke, type, currentPoints } = edit;
     const hitEl = document.getElementById(`path-hit-${id}`);
     const glowEl = document.getElementById(`path-glow-${id}`);
     const bodyEl = document.getElementById(`path-body-${id}`) as unknown as SVGPathElement | null;
@@ -489,16 +515,18 @@ export function useBoardManager() {
     const vbW = svgEl?.viewBox?.baseVal?.width || boardRef.current?.clientWidth || rect.width;
     const vbH = svgEl?.viewBox?.baseVal?.height || boardRef.current?.clientHeight || rect.height;
 
-    const points = strokeToPoints(currentStroke);
-    const curved = Boolean(currentStroke.control);
+    const isFreehand = type === 'freehand' && Array.isArray(currentPoints);
+    const points = isFreehand ? currentPoints! : strokeToPoints(currentStroke);
+    const curved = isFreehand ? false : Boolean(currentStroke.control);
     const geo = buildPathGeometry({ points, type, curved }, vbW, vbH, 1.0);
-    const mid = getPathMidpointPx({ points, curved }, vbW, vbH);
+    const mid = getPathMidpointPx({ points, curved, type }, vbW, vbH);
 
     if (hitEl) hitEl.setAttribute('d', geo.d);
     if (glowEl) glowEl.setAttribute('d', geo.d);
     if (bodyEl) bodyEl.setAttribute('d', geo.d);
     if (headEl) headEl.setAttribute('points', geo.head || '');
     if (delEl && mid) delEl.setAttribute('transform', `translate(${mid.x}, ${mid.y})`);
+    if (isFreehand) return;
 
     const sx = (currentStroke.start.x / 100) * vbW;
     const sy = (currentStroke.start.y / 100) * vbH;
@@ -532,7 +560,12 @@ export function useBoardManager() {
     const pos = getRelativePosition(clientX, clientY);
     const { mode, initialStroke, startPointer } = edit;
 
-    if (mode === 'start') {
+    if (mode === 'body' && edit.initialPoints) {
+      const dx = pos.x - startPointer.x;
+      const dy = pos.y - startPointer.y;
+      const clamp = (v: number) => Math.max(0, Math.min(100, v));
+      edit.currentPoints = edit.initialPoints.map(pt => ({ x: clamp(pt.x + dx), y: clamp(pt.y + dy) }));
+    } else if (mode === 'start') {
       edit.currentStroke = {
         start: pos,
         control: initialStroke.control ? { ...initialStroke.control } : null,
@@ -578,7 +611,9 @@ export function useBoardManager() {
     captureBoardRect();
     const targetPath = pathsRef.current.find(p => p.id === id);
     if (!targetPath) return;
-    const resolved = resolveStroke(targetPath);
+
+    const isFreehand = targetPath.type === 'freehand';
+    const resolved = resolveStroke(targetPath) || { start: targetPath.points[0], control: null, end: targetPath.points[targetPath.points.length - 1] };
     if (!resolved) return;
 
     const startPointer = getRelativePosition(e.clientX, e.clientY);
@@ -590,6 +625,10 @@ export function useBoardManager() {
         control: resolved.control ? { ...resolved.control } : null,
         end: { ...resolved.end },
       },
+      ...(isFreehand ? {
+        initialPoints: targetPath.points.map(pt => ({ ...pt })),
+        currentPoints: targetPath.points.map(pt => ({ ...pt })),
+      } : {}),
       startPointer,
       currentStroke: {
         start: { ...resolved.start },
@@ -615,15 +654,23 @@ export function useBoardManager() {
         pathEditRafRef.current = null;
       }
       if (editingPathRef.current) {
-        const { id: editedId, currentStroke } = editingPathRef.current;
+        const { id: editedId, currentStroke, currentPoints, type } = editingPathRef.current;
         editingPathRef.current = null;
-        const points = strokeToPoints(currentStroke);
-        const curved = Boolean(currentStroke.control);
-        pushHistorySnapshot();
-        setBoardState(prev => ({
-          ...prev,
-          paths: prev.paths.map(p => (p.id === editedId ? { ...p, points, curved } : p)),
-        }));
+        if (type === 'freehand' && currentPoints) {
+          pushHistorySnapshot();
+          setBoardState(prev => ({
+            ...prev,
+            paths: prev.paths.map(p => (p.id === editedId ? { ...p, points: currentPoints } : p)),
+          }));
+        } else {
+          const points = strokeToPoints(currentStroke);
+          const curved = Boolean(currentStroke.control);
+          pushHistorySnapshot();
+          setBoardState(prev => ({
+            ...prev,
+            paths: prev.paths.map(p => (p.id === editedId ? { ...p, points, curved } : p)),
+          }));
+        }
       }
       boardRectRef.current = null;
     };
@@ -643,12 +690,19 @@ export function useBoardManager() {
       captureBoardRect();
       isDrawingRef.current = true;
       const start = getRelativePosition(e.clientX, e.clientY);
-      draftPointsRef.current = [start, start];
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      draftPointsRef.current = pathTypeRef.current === 'freehand' ? [start] : [start, start];
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // ignore unsupported synthetic pointer capture
+      }
+      if (pathTypeRef.current === 'freehand' && !drawRafRef.current) {
+        drawRafRef.current = requestAnimationFrame(paintLivePath);
+      }
     } else if (toolRef.current === 'pointer') {
       setBoardState(prev => (prev.selectedTokenId || prev.selectedShapeId || prev.selectedPathId ? { ...prev, selectedTokenId: null, selectedShapeId: null, selectedPathId: null } : prev));
     }
-  }, [captureBoardRect, getRelativePosition]);
+  }, [captureBoardRect, getRelativePosition, paintLivePath]);
 
   const handleBoardPointerMove = useCallback((e: React.PointerEvent) => {
     if (editingPathRef.current) {
@@ -719,7 +773,13 @@ export function useBoardManager() {
       scheduleDOM();
     } else if (isDrawingRef.current) {
       const pos = getRelativePosition(e.clientX, e.clientY);
-      if (arrowModeRef.current === 'straight') {
+      if (pathTypeRef.current === 'freehand') {
+        const pts = draftPointsRef.current;
+        const last = pts[pts.length - 1];
+        if (last && Math.hypot(pos.x - last.x, pos.y - last.y) < DRAW_DECIMATION_PCT) return;
+        pts.push(pos);
+        if (!drawRafRef.current) drawRafRef.current = requestAnimationFrame(paintLivePath);
+      } else if (arrowModeRef.current === 'straight') {
         const start = draftPointsRef.current[0] || pos;
         draftPointsRef.current = [start, pos];
         if (!drawRafRef.current) drawRafRef.current = requestAnimationFrame(paintLivePath);
@@ -738,15 +798,32 @@ export function useBoardManager() {
     if (pathEditRafRef.current) { cancelAnimationFrame(pathEditRafRef.current); pathEditRafRef.current = null; }
     setMenuVisible(true);
 
+    if (_e && 'currentTarget' in _e && _e.currentTarget instanceof HTMLElement && 'pointerId' in _e) {
+      try {
+        if (_e.currentTarget.hasPointerCapture(_e.pointerId)) {
+          _e.currentTarget.releasePointerCapture(_e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     if (editingPathRef.current) {
-      const { id, currentStroke } = editingPathRef.current;
+      const { id, currentStroke, currentPoints, type } = editingPathRef.current;
       editingPathRef.current = null;
-      const points = strokeToPoints(currentStroke);
-      const curved = Boolean(currentStroke.control);
-      setBoardState(prev => ({
-        ...prev,
-        paths: prev.paths.map(p => (p.id === id ? { ...p, points, curved } : p)),
-      }));
+      if (type === 'freehand' && currentPoints) {
+        setBoardState(prev => ({
+          ...prev,
+          paths: prev.paths.map(p => (p.id === id ? { ...p, points: currentPoints } : p)),
+        }));
+      } else {
+        const points = strokeToPoints(currentStroke);
+        const curved = Boolean(currentStroke.control);
+        setBoardState(prev => ({
+          ...prev,
+          paths: prev.paths.map(p => (p.id === id ? { ...p, points, curved } : p)),
+        }));
+      }
     } else if (rotatingTokenId.current) {
       const id = rotatingTokenId.current, rot = dragTargetRot.current;
       rotatingTokenId.current = null; dragTargetRot.current = null;
@@ -766,7 +843,34 @@ export function useBoardManager() {
       draftPointsRef.current = [];
       clearLivePath();
 
-      if (rawPoints.length >= 2) {
+      if (pathTypeRef.current === 'freehand') {
+        let travel = 0;
+        for (let i = 1; i < rawPoints.length; i++) {
+          travel += Math.hypot(rawPoints[i].x - rawPoints[i - 1].x, rawPoints[i].y - rawPoints[i - 1].y);
+        }
+        if (rawPoints.length >= 2 && travel >= 0.45) {
+          const points = simplifyFreehandPoints(rawPoints, 0.22);
+          const newPathId = uid();
+          pushHistorySnapshot();
+          setBoardState(prev => ({
+            ...prev,
+            selectedPathId: null,
+            selectedTokenId: null,
+            selectedShapeId: null,
+            paths: [
+              ...prev.paths,
+              {
+                id: newPathId,
+                type: 'freehand',
+                isFreehand: true,
+                points,
+                color: prev.drawingColor,
+                strokeWidth: prev.strokeWidth || strokeWidthRef.current || 3.5,
+              },
+            ],
+          }));
+        }
+      } else if (rawPoints.length >= 2) {
         const isCurve = arrowModeRef.current === 'curve';
         const stroke = fitStroke(rawPoints, isCurve);
         if (stroke && (Math.hypot(stroke.end.x - stroke.start.x, stroke.end.y - stroke.start.y) > 0.5)) {
@@ -813,14 +917,24 @@ export function useBoardManager() {
     setBoardState(prev => ({ ...prev, drawingColor: color }));
   }, []);
 
+  const handleStrokeWidthChange = useCallback((width: number) => {
+    strokeWidthRef.current = width;
+    setBoardState(prev => ({ ...prev, strokeWidth: width }));
+  }, []);
+
   const handlePathTypeChange = useCallback((type: DrawingPath['type']) => {
-    setBoardState(prev => ({ ...prev, currentPathType: type, currentTool: 'draw' }));
+    pathTypeRef.current = type;
+    toolRef.current = 'draw';
+    setBoardState(prev => ({ ...prev, currentPathType: type, currentTool: 'draw', selectedTokenId: null, selectedShapeId: null, selectedPathId: null }));
   }, []);
 
   const undoPath = useCallback(() => {
     if (historyRef.current.length > 0) {
+      const currentSnap = cloneSnapshot(tokensRef.current, pathsRef.current, shapesRef.current);
       const prevSnap = historyRef.current[historyRef.current.length - 1];
       historyRef.current = historyRef.current.slice(0, -1);
+      redoRef.current = [...redoRef.current.slice(-39), currentSnap];
+      setHistoryCounts({ undo: historyRef.current.length, redo: redoRef.current.length });
       setBoardState(prev => ({
         ...prev,
         tokens: prevSnap.tokens,
@@ -830,9 +944,27 @@ export function useBoardManager() {
         selectedShapeId: null,
         selectedPathId: null,
       }));
-    } else {
+    } else if (pathsRef.current.length > 0) {
       setBoardState(prev => ({ ...prev, paths: prev.paths.slice(0, -1) }));
     }
+  }, []);
+
+  const redoPath = useCallback(() => {
+    if (redoRef.current.length === 0) return;
+    const currentSnap = cloneSnapshot(tokensRef.current, pathsRef.current, shapesRef.current);
+    const nextSnap = redoRef.current[redoRef.current.length - 1];
+    redoRef.current = redoRef.current.slice(0, -1);
+    historyRef.current = [...historyRef.current.slice(-39), currentSnap];
+    setHistoryCounts({ undo: historyRef.current.length, redo: redoRef.current.length });
+    setBoardState(prev => ({
+      ...prev,
+      tokens: nextSnap.tokens,
+      paths: nextSnap.paths,
+      shapes: nextSnap.shapes,
+      selectedTokenId: null,
+      selectedShapeId: null,
+      selectedPathId: null,
+    }));
   }, []);
 
   /** Materials are always dropped at the visual centre of the pitch and switch tool to 'pointer'. */
@@ -969,6 +1101,16 @@ export function useBoardManager() {
       // Evitar atajos si estamos escribiendo en inputs o textareas
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       
+      // Ctrl + Y / Ctrl + Shift + Z (Rehacer última acción)
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))
+      ) {
+        e.preventDefault();
+        redoPath();
+        return;
+      }
+
       // Ctrl + Z (Deshacer última acción)
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -985,7 +1127,7 @@ export function useBoardManager() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [boardState.selectedTokenId, boardState.selectedShapeId, boardState.selectedPathId, deleteSelectedToken, deleteSelectedShape, deletePath, undoPath]);
+  }, [boardState.selectedTokenId, boardState.selectedShapeId, boardState.selectedPathId, deleteSelectedToken, deleteSelectedShape, deletePath, undoPath, redoPath]);
 
   const duplicateToken = useCallback(() => {
     pushHistorySnapshot();
@@ -1035,6 +1177,7 @@ export function useBoardManager() {
     currentTool: rawState.currentTool || 'pointer',
     currentPathType: rawState.currentPathType || 'pass',
     drawingColor: rawState.drawingColor || '#ffffff',
+    strokeWidth: rawState.strokeWidth || 3.5,
     laneOverlay: rawState.laneOverlay || 'none',
     arrowMode: rawState.arrowMode || 'straight',
   }), []);
@@ -1104,7 +1247,11 @@ export function useBoardManager() {
     handleToolChange,
     handlePathTypeChange,
     handleColorChange,
+    handleStrokeWidthChange,
     undoPath,
+    redoPath,
+    canUndo: historyCounts.undo > 0 || boardState.paths.length > 0,
+    canRedo: historyCounts.redo > 0,
     clearBoard,
     addFormation,
     addToken,

@@ -11,8 +11,11 @@
  * bloquea hosts locales/privados y limita tamaño y tiempo.
  */
 
+import https from 'node:https';
+import zlib from 'node:zlib';
+
 const ALLOWED_PAGE = /^\/pnfg\/NPcd\/NFG_(VisCalendario_Vis|CmpJornada|VisClasificacion|CmpClasificacion)$/i;
-const ALLOWED_REDIRECT_PAGE = /^\/pnfg\/(NPcd\/NFG_(VisCalendario_Vis|CmpJornada|VisClasificacion|CmpClasificacion)|NPcd\/NLogin|NLogin)$/i;
+const ALLOWED_REDIRECT_PAGE = /^\/pnfg\/(NPcd\/NFG_(VisCalendario_Vis|CmpJornada|VisClasificacion|CmpClasificacion)|NPcd\/NLogin|NLogin|NPcd\/NFG_Inicio|)$/i;
 const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|169\.254\.|\[?::1\]?$|\[?fe80:|\[?fc00:|\[?fd00:)/i;
 const ALLOWED_HOSTS = new Set([
   'www.rfaf.es',
@@ -93,33 +96,166 @@ function decodeBytes(bytes, charset) {
   return new TextDecoder().decode(bytes);
 }
 
-function extractSetCookies(headers) {
-  if (typeof headers.getSetCookie === 'function') {
-    return headers.getSetCookie();
-  }
-  const single = headers.get('set-cookie');
-  return single ? single.split(/,(?=\s*[A-Za-z0-9_\-]+=)/) : [];
-}
-
 function isValidCompetitionHtml(text) {
   if (!text || text.trim().length < 500) return false;
   if (text.includes('No se ha aceptado el cookie')) return false;
   return /<table|font_widgetL|anchogoles/i.test(text);
 }
 
+function decompressBody(buf, encodingHeader) {
+  const enc = String(encodingHeader || '').toLowerCase();
+  try {
+    if (enc.includes('gzip')) return new Uint8Array(zlib.gunzipSync(buf));
+    if (enc.includes('deflate')) return new Uint8Array(zlib.inflateSync(buf));
+    if (enc.includes('br') && typeof zlib.brotliDecompressSync === 'function') {
+      return new Uint8Array(zlib.brotliDecompressSync(buf));
+    }
+  } catch {
+    // devolver bytes originales si el servidor declaró encoding sin comprimir
+  }
+  return new Uint8Array(buf);
+}
+
+function httpsGetIPv4(urlStr, headers, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(urlStr);
+    const req = https.request(
+      {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: 443,
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'GET',
+        family: 4,
+        insecureHTTPParser: true,
+        rejectUnauthorized: true,
+        headers,
+      },
+      res => {
+        const declaredLen = Number(res.headers['content-length'] || 0);
+        if (declaredLen > MAX_BYTES) {
+          req.destroy();
+          resolve({
+            status: res.statusCode || 502,
+            tooLarge: declaredLen,
+            getHeader: name => {
+              const val = res.headers[name.toLowerCase()];
+              return Array.isArray(val) ? val.join(', ') : val || null;
+            },
+            getSetCookies: () => {
+              const sc = res.headers['set-cookie'];
+              return Array.isArray(sc) ? sc : sc ? [sc] : [];
+            },
+            bytes: new Uint8Array(0),
+          });
+          return;
+        }
+
+        const chunks = [];
+        let total = 0;
+        res.on('data', chunk => {
+          total += chunk.length;
+          if (total > MAX_BYTES) {
+            req.destroy(new Error(`response_too_large:${total}`));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          const rawBuf = Buffer.concat(chunks);
+          const bytes =
+            (res.statusCode || 0) >= 300 && (res.statusCode || 0) < 400
+              ? new Uint8Array(0)
+              : decompressBody(rawBuf, res.headers['content-encoding']);
+          resolve({
+            status: res.statusCode || 502,
+            getHeader: name => {
+              const val = res.headers[name.toLowerCase()];
+              return Array.isArray(val) ? val.join(', ') : val || null;
+            },
+            getSetCookies: () => {
+              const sc = res.headers['set-cookie'];
+              return Array.isArray(sc) ? sc : sc ? [sc] : [];
+            },
+            bytes,
+          });
+        });
+      }
+    );
+
+    req.setTimeout(Math.max(1500, timeoutMs), () => {
+      const err = new Error('upstream_timeout');
+      err.name = 'AbortError';
+      req.destroy(err);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function rawHttpGet(urlStr, headers, deadlineAt, signal) {
+  const extractFetchSetCookies = hdrs => {
+    if (typeof hdrs.getSetCookie === 'function') return hdrs.getSetCookie();
+    const single = hdrs.get('set-cookie');
+    return single ? single.split(/,(?=\s*[A-Za-z0-9_\-]+=)/) : [];
+  };
+
+  try {
+    const res = await fetch(urlStr, {
+      method: 'GET',
+      redirect: 'manual',
+      signal,
+      headers,
+    });
+
+    if (res.status !== 403 && res.status !== 502 && res.status !== 503) {
+      const declaredLen = Number(res.headers.get('content-length') || 0);
+      if (declaredLen > MAX_BYTES) {
+        await res.arrayBuffer().catch(() => {});
+        return {
+          status: res.status,
+          tooLarge: declaredLen,
+          getHeader: name => res.headers.get(name),
+          getSetCookies: () => extractFetchSetCookies(res.headers),
+          bytes: new Uint8Array(0),
+        };
+      }
+      const bytes =
+        res.status >= 300 && res.status < 400
+          ? (await res.arrayBuffer().catch(() => {}), new Uint8Array(0))
+          : new Uint8Array(await res.arrayBuffer());
+      return {
+        status: res.status,
+        getHeader: name => res.headers.get(name),
+        getSetCookies: () => extractFetchSetCookies(res.headers),
+        bytes,
+      };
+    }
+
+    await res.arrayBuffer().catch(() => {});
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    // Fallback automático por IPv4 + node:https ante fallos IPv6/undici en Vercel
+  }
+
+  return await httpsGetIPv4(urlStr, headers, deadlineAt - Date.now());
+}
+
 /**
  * Descarga la página validada manteniendo una jarra de cookies en memoria durante el apretón de manos
- * Novanet (`302 -> /pnfg/NLogin -> 302 -> NFG_...` o handshake explícito en `/pnfg/NPcd/NLogin`)
+ * Novanet (`302 -> /pnfg/NLogin -> 302 -> NFG_...` o handshake explícito en portada / NLogin)
  * directamente contra el servidor federativo, sin delegar peticiones en relays ni terceros externos.
  */
 export async function fetchFederationPage(raw) {
   const initialUrl = validateFederationUrl(raw);
   const controller = new AbortController();
+  const deadlineAt = Date.now() + TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const baseDomain = initialUrl.hostname.toLowerCase().replace(/^www\./, '');
 
   const cookieJar = new Map();
-  const storeCookies = headers => {
-    for (const sc of extractSetCookies(headers)) {
+  const storeCookies = list => {
+    for (const sc of list) {
       const firstPart = String(sc || '').split(';')[0];
       const eqIdx = firstPart.indexOf('=');
       if (eqIdx > 0) {
@@ -130,7 +266,7 @@ export async function fetchFederationPage(raw) {
     }
   };
 
-  const buildHeaders = referer => {
+  const buildHeaders = (referer, isInitialEntry) => {
     const cookieStr = Array.from(cookieJar.entries())
       .map(([k, v]) => `${k}=${v}`)
       .join('; ');
@@ -139,40 +275,51 @@ export async function fetchFederationPage(raw) {
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       Accept:
         'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-      'Accept-Language': 'es-ES,es;q=0.9',
+      'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+      'Accept-Encoding': 'gzip, deflate, br',
       Referer: referer || `${initialUrl.origin}/`,
       'Upgrade-Insecure-Requests': '1',
       'Sec-Fetch-Dest': 'document',
       'Sec-Fetch-Mode': 'navigate',
-      'Sec-Fetch-Site': 'same-origin',
+      'Sec-Fetch-Site': isInitialEntry ? 'none' : 'same-origin',
       'Sec-Fetch-User': '?1',
       'Sec-Ch-Ua': '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
       'Sec-Ch-Ua-Mobile': '?0',
       'Sec-Ch-Ua-Platform': '"Windows"',
-      'Cache-Control': 'no-cache',
-      Pragma: 'no-cache',
       ...(cookieStr ? { Cookie: cookieStr } : {}),
     };
   };
 
-  const followWithCookies = async (startUrl, initialReferer) => {
+  const isAllowedRedirectTarget = (nextUrl, isHandshake) => {
+    const nextHost = nextUrl.hostname.toLowerCase();
+    const sameFederationDomain =
+      ALLOWED_HOSTS.has(nextHost) && nextHost.replace(/^www\./, '') === baseDomain;
+    if (nextUrl.protocol !== 'https:' || nextUrl.port !== '' || !sameFederationDomain) {
+      return false;
+    }
+    if (ALLOWED_REDIRECT_PAGE.test(nextUrl.pathname)) return true;
+    if (isHandshake && (nextUrl.pathname === '/' || /^\/es\/?$/i.test(nextUrl.pathname))) {
+      return true;
+    }
+    return false;
+  };
+
+  const followWithCookies = async (startUrl, initialReferer, { isHandshake = false } = {}) => {
     let currentUrl = startUrl;
     let currentReferer = initialReferer || `${initialUrl.origin}/`;
 
     for (let hop = 0; hop < 6; hop++) {
-      const res = await fetch(currentUrl, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: buildHeaders(currentReferer),
-      });
+      const res = await rawHttpGet(
+        currentUrl,
+        buildHeaders(currentReferer, hop === 0 && isHandshake && cookieJar.size === 0),
+        deadlineAt,
+        controller.signal
+      );
 
-      storeCookies(res.headers);
+      storeCookies(res.getSetCookies());
 
       if (res.status >= 300 && res.status < 400) {
-        const loc = res.headers.get('location');
-        // Drenar cuerpo para liberar conexión HTTP
-        await res.arrayBuffer().catch(() => {});
+        const loc = res.getHeader('location');
         if (!loc) {
           return {
             ok: false,
@@ -191,15 +338,10 @@ export async function fetchFederationPage(raw) {
             status: res.status,
             html: '',
             byteLength: 0,
-            reason: `invalid_redirect_location`,
+            reason: 'invalid_redirect_location',
           };
         }
-        if (
-          nextUrl.protocol !== 'https:' ||
-          nextUrl.port !== '' ||
-          nextUrl.hostname !== initialUrl.hostname ||
-          !ALLOWED_REDIRECT_PAGE.test(nextUrl.pathname)
-        ) {
+        if (!isAllowedRedirectTarget(nextUrl, isHandshake)) {
           return {
             ok: false,
             status: res.status,
@@ -213,18 +355,17 @@ export async function fetchFederationPage(raw) {
         continue;
       }
 
-      const declaredLen = Number(res.headers.get('content-length') || 0);
-      if (declaredLen > MAX_BYTES) {
+      if (res.tooLarge) {
         return {
           ok: false,
           status: res.status,
           html: '',
-          byteLength: declaredLen,
-          reason: `response_too_large:${declaredLen}`,
+          byteLength: res.tooLarge,
+          reason: `response_too_large:${res.tooLarge}`,
         };
       }
 
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      const bytes = res.bytes;
       if (bytes.byteLength > MAX_BYTES) {
         return {
           ok: false,
@@ -235,15 +376,25 @@ export async function fetchFederationPage(raw) {
         };
       }
 
-      const html = decodeBytes(bytes, detectCharset(res.headers.get('content-type'), bytes));
+      const html = decodeBytes(bytes, detectCharset(res.getHeader('content-type'), bytes));
 
-      if (!res.ok) {
+      if (res.status < 200 || res.status >= 300) {
         return {
           ok: false,
           status: res.status,
           html,
           byteLength: bytes.byteLength,
           reason: `upstream_http_${res.status}`,
+        };
+      }
+
+      if (isHandshake) {
+        return {
+          ok: true,
+          status: res.status,
+          html: '',
+          byteLength: bytes.byteLength,
+          reason: 'handshake_ok',
         };
       }
 
@@ -295,58 +446,71 @@ export async function fetchFederationPage(raw) {
     };
   };
 
-  let lastResult = { ok: false, status: null, html: '', byteLength: 0, reason: 'unknown' };
+  let attempt1 = { ok: false, status: null, html: '', byteLength: 0, reason: 'unknown' };
+  let attempt2 = null;
 
   try {
-    // 1. Intento directo siguiendo redirecciones y guardando JSESSIONID
+    // 1. Intento directo siguiendo redirecciones Novanet y almacenando JSESSIONID
     try {
-      lastResult = await followWithCookies(initialUrl.toString(), `${initialUrl.origin}/`);
-      if (lastResult.ok) {
-        return lastResult.html;
+      attempt1 = await followWithCookies(initialUrl.toString(), `${initialUrl.origin}/`, {
+        isHandshake: false,
+      });
+      if (attempt1.ok) {
+        return attempt1.html;
       }
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
-      lastResult = {
+      attempt1 = {
         ok: false,
         status: null,
         html: '',
         byteLength: 0,
-        reason: `network_error:${err?.cause?.code || err?.message || 'fetch_failed'}`,
+        reason: `network_error:${err?.cause?.code || err?.code || err?.message || 'fetch_failed'}`,
       };
     }
 
-    // 2. Handshake previo explícito contra Novanet NLogin para obtener Set-Cookie y reintentar
+    // 2. Handshake previo explícito (portada + Novanet NLogin) para capturar cookies y reintentar
     try {
-      await followWithCookies(`${initialUrl.origin}/pnfg/NPcd/NLogin`, `${initialUrl.origin}/`);
-      if (cookieJar.size === 0) {
-        await followWithCookies(`${initialUrl.origin}/pnfg/NLogin`, `${initialUrl.origin}/`);
-      }
+      await followWithCookies(`${initialUrl.origin}/`, `${initialUrl.origin}/`, {
+        isHandshake: true,
+      }).catch(() => {});
+      await followWithCookies(`${initialUrl.origin}/pnfg/NLogin`, `${initialUrl.origin}/`, {
+        isHandshake: true,
+      }).catch(() => {});
+      await followWithCookies(
+        `${initialUrl.origin}/pnfg/NPcd/NLogin`,
+        `${initialUrl.origin}/pnfg/NLogin`,
+        { isHandshake: true }
+      ).catch(() => {});
 
-      const attempt2 = await followWithCookies(
+      attempt2 = await followWithCookies(
         initialUrl.toString(),
-        `${initialUrl.origin}/pnfg/NPcd/NLogin`
+        `${initialUrl.origin}/pnfg/NPcd/NLogin`,
+        { isHandshake: false }
       );
       if (attempt2.ok) {
         return attempt2.html;
       }
-      lastResult = attempt2;
     } catch (err) {
       if (err?.name === 'AbortError') throw err;
-      lastResult = {
+      attempt2 = {
         ok: false,
-        status: lastResult.status,
+        status: attempt1.status,
         html: '',
         byteLength: 0,
-        reason: `handshake_error:${err?.cause?.code || err?.message || 'fetch_failed'}`,
+        reason: `handshake_error:${err?.cause?.code || err?.code || err?.message || 'fetch_failed'}`,
       };
     }
+
+    const finalStatus = attempt2?.status ?? attempt1.status ?? null;
+    const finalReason = attempt2 ? `${attempt1.reason}->${attempt2.reason}` : attempt1.reason;
 
     throw new FedProxyError(
       'La web federativa no devolvió datos válidos o rechazó la conexión directa. Puedes copiar y pegar el contenido manualmente en el cuadro de texto.',
       502,
       {
-        upstreamStatus: lastResult.status,
-        reason: lastResult.reason,
+        upstreamStatus: finalStatus,
+        reason: finalReason,
       }
     );
   } catch (err) {
@@ -356,7 +520,7 @@ export async function fetchFederationPage(raw) {
       'La web de la competición no respondió a tiempo.',
       504,
       {
-        upstreamStatus: lastResult.status,
+        upstreamStatus: attempt2?.status ?? attempt1.status ?? null,
         reason: isAbort ? 'upstream_timeout' : `unexpected_error:${err?.message || 'unknown'}`,
       }
     );

@@ -84,7 +84,12 @@ async function verifySupabaseJwt(req) {
     }
     return { ok: true, userId: userData.id };
   } catch {
-    return { ok: false, status: 502, error: 'No se pudo verificar la sesión con Supabase.' };
+    return {
+      ok: false,
+      status: 502,
+      error: 'No se pudo verificar la sesión con Supabase.',
+      reason: 'supabase_auth_unreachable',
+    };
   }
 }
 
@@ -132,7 +137,14 @@ export default async function handler(req, res) {
   if (!authCheck.ok) {
     res.statusCode = authCheck.status;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.end(JSON.stringify({ error: authCheck.error }));
+    res.end(
+      JSON.stringify({
+        error: authCheck.error,
+        ...(authCheck.status === 502
+          ? { upstreamStatus: null, reason: authCheck.reason || 'supabase_auth_unreachable' }
+          : {}),
+      })
+    );
     return;
   }
 
@@ -156,8 +168,10 @@ export default async function handler(req, res) {
     res.end(
       JSON.stringify({
         error: isKnown ? err.message : 'Error inesperado leyendo la competición.',
-        ...(isKnown && err.upstreamStatus !== null ? { upstreamStatus: err.upstreamStatus } : {}),
-        ...(isKnown && err.reason ? { reason: err.reason } : {}),
+        upstreamStatus: isKnown ? err.upstreamStatus : null,
+        reason: isKnown
+          ? err.reason || 'federation_proxy_error'
+          : err?.message || 'unexpected_handler_error',
       })
     );
   }

@@ -223,7 +223,7 @@ function drawPaths(ctx: CanvasRenderingContext2D, paths: DrawingPath[] | undefin
   for (const path of paths) {
     if (!path.points || path.points.length < 2) continue;
     const geom = buildPathGeometry(path, w, h, scaleRatio);
-    const visual = getPathVisual(path.type);
+    const visual = getPathVisual(path.type, path.strokeWidth);
     const color = path.color || '#ffffff';
 
     ctx.save();

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
   ArrowLeft, Goal, X, AlertTriangle, FileDown, FileText,
-  Loader2, Maximize, Minimize, Undo, Trash2
+  Loader2, Maximize, Minimize, Redo, Undo, Trash2
 } from 'lucide-react';
 import { useBoardManager } from '../controllers/useBoardManager';
 import { usePitchAspectRatioSize } from '../controllers/useElementSize';
@@ -241,11 +241,23 @@ export function TacticalBoard({ onExit }: TacticalBoardProps = {}) {
           <button
             type="button"
             onClick={manager.undoPath}
-            className="h-7 px-2 bg-white text-slate-700 rounded-md text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors border border-slate-200 flex items-center gap-1 shrink-0 cursor-pointer"
-            title="Deshacer Dibujo (Ctrl+Z)"
+            disabled={!manager.canUndo}
+            className="h-7 px-2 bg-white text-slate-700 rounded-md text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors border border-slate-200 flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-40"
+            title="Deshacer (Ctrl+Z)"
           >
             <Undo className="w-3.5 h-3.5" />
             <span className="hidden lg:inline">Deshacer</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={manager.redoPath}
+            disabled={!manager.canRedo}
+            className="h-7 px-2 bg-white text-slate-700 rounded-md text-xs font-semibold hover:bg-slate-50 hover:border-slate-300 transition-colors border border-slate-200 flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-40"
+            title="Rehacer (Ctrl+Y)"
+          >
+            <Redo className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Rehacer</span>
           </button>
 
           <button

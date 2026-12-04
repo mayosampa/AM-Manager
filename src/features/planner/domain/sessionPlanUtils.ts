@@ -1,6 +1,7 @@
 import { BoardState, BoardToken } from '../../../types';
 import { Exercise } from '../../../context/SessionContext';
 import { DailyPlan, PlannedExercise } from '../../../components/TrainingPlanner';
+import { buildPathGeometry, getPathVisual } from '../../tactical-board/utils/arrowGeometry';
 
 export type SessionPhase = string;
 export type SessionIntensity = 'Baja' | 'Media' | 'Alta';
@@ -531,20 +532,41 @@ export function renderExerciseBoardDiagramDataUrl(ex?: Partial<PlannedExercise |
 
     for (const path of state.paths || []) {
       if (!path.points || path.points.length < 2) continue;
+      const geom = buildPathGeometry(path, W, H, 0.85);
+      const visual = getPathVisual(path.type, path.strokeWidth);
       ctx.save();
       ctx.strokeStyle = path.color || '#ffffff';
-      ctx.lineWidth = 2;
-      if (path.type === 'dribble' || path.type === 'run' || path.type === 'dashed') {
-        ctx.setLineDash([5, 4]);
+      ctx.fillStyle = path.color || '#ffffff';
+      ctx.lineWidth = Math.max(1.4, visual.strokeWidth * 0.85);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (visual.dash) {
+        ctx.setLineDash(visual.dash.split(' ').map(n => Number(n) * 0.85));
       }
-      ctx.beginPath();
-      path.points.forEach((pt, idx) => {
-        const px = (pt.x / 100) * W;
-        const py = (pt.y / 100) * H;
-        if (idx === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      ctx.stroke();
+      if (geom.d && typeof Path2D !== 'undefined') {
+        try {
+          ctx.stroke(new Path2D(geom.d));
+        } catch {
+          // ignore
+        }
+      } else {
+        ctx.beginPath();
+        path.points.forEach((pt, idx) => {
+          const px = (pt.x / 100) * W;
+          const py = (pt.y / 100) * H;
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      }
+      if (geom.headD && typeof Path2D !== 'undefined') {
+        ctx.setLineDash([]);
+        try {
+          ctx.fill(new Path2D(geom.headD));
+        } catch {
+          // ignore
+        }
+      }
       ctx.restore();
     }
 

@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import {
-  Plus, Users, Box, Triangle, Goal, Circle, MousePointer2,
-  ArrowRight, MoveRight, TrendingUp,
+  Plus, Users, Box, Triangle, Goal, Circle,
   X, UserPlus, Grid, LayoutDashboard, LayoutPanelTop,
-  Minus, Type, Film, Play, Pause, Video, Loader2, Spline, ChevronUp, Eraser
+  Film, Play, Pause, Video, Loader2, ChevronUp, Type
 } from 'lucide-react';
 import { useTeam } from '../../../context/TeamContext';
 import { useBoardManager } from '../controllers/useBoardManager';
 import { FloatingTimeline } from './FloatingTimeline';
+import { ToolbarDrawingControls } from './ToolbarDrawingControls';
 import { SavedScene } from '../../../types';
 
 const COLORS = [
@@ -242,13 +242,7 @@ export function FloatingToolbar({
     addPlayer,
     addToken,
     addFormation,
-    handleToolChange,
-    handlePathTypeChange,
-    handleColorChange,
     setLaneOverlay,
-    arrowMode,
-    setArrowMode,
-    toggleArrowMode,
   } = manager;
 
   const [activeDrawer, setActiveDrawer] = useState<'material' | 'squad' | 'timeline' | null>(null);
@@ -261,7 +255,6 @@ export function FloatingToolbar({
   const MOCK_PLAYERS = activeTeam?.players || [];
   const isRecording = videoExportProgress !== null && videoExportProgress !== undefined;
   const canAnimate = savedScenes.length >= 2;
-  const isCurveMode = (arrowMode || 'straight') === 'curve';
 
   const toggleDrawer = (drawer: 'material' | 'squad' | 'timeline') => {
     setActiveDrawer(prev => (prev === drawer ? null : drawer));
@@ -597,190 +590,7 @@ export function FloatingToolbar({
 
       {/* FRANJA 3 — BARRA INFERIOR ÚNICA DE HERRAMIENTAS (Estilo TacticalPad / bcoach) */}
       <footer className="h-14 shrink-0 bg-white border-t border-slate-200 px-3 flex items-center justify-between gap-2 z-30 overflow-x-auto [&::-webkit-scrollbar]:hidden">
-        {/* GRUPO IZQUIERDO: Dibujo Directo a 1 Toque + Colores */}
-        <div className="flex items-center gap-1 shrink-0">
-          {/* Selección / Mover */}
-          <button
-            type="button"
-            onClick={() => handleToolChange('pointer')}
-            className={`h-9 px-2.5 rounded-md text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
-              boardState.currentTool === 'pointer'
-                ? 'bg-[#059669] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-            title="Seleccionar y Mover Fichas"
-          >
-            <MousePointer2 className="w-4 h-4" />
-            <span className="hidden xl:inline">Selección</span>
-          </button>
-
-          {/* Goma de Borrar (1 toque sobre cualquier elemento) */}
-          <button
-            type="button"
-            onClick={() => handleToolChange(boardState.currentTool === 'eraser' ? 'pointer' : 'eraser')}
-            className={`h-9 px-2 rounded-md text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 cursor-pointer ${
-              boardState.currentTool === 'eraser'
-                ? 'bg-red-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-red-50 hover:text-red-600'
-            }`}
-            title="Goma de Borrar (haz clic sobre cualquier ficha, nota, flecha o zona para borrarla)"
-          >
-            <Eraser className="w-4 h-4" />
-            <span className="hidden 2xl:inline">Goma</span>
-          </button>
-
-          <div className="w-px h-6 bg-slate-200 mx-0.5 shrink-0" />
-
-          {/* Flecha Recta (Pase) */}
-          <button
-            type="button"
-            onClick={() => {
-              setArrowMode('straight');
-              handlePathTypeChange('pass');
-            }}
-            className={`h-9 px-2 rounded-md text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 cursor-pointer ${
-              boardState.currentTool === 'draw' && boardState.currentPathType === 'pass' && !isCurveMode
-                ? 'bg-[#059669] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-            title="Flecha Continua (Pase)"
-          >
-            <ArrowRight className="w-4 h-4" />
-            <span className="hidden 2xl:inline">Pase</span>
-          </button>
-
-          {/* Discontinua (Desmarque) */}
-          <button
-            type="button"
-            onClick={() => handlePathTypeChange('run')}
-            className={`h-9 px-2 rounded-md text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 cursor-pointer ${
-              boardState.currentTool === 'draw' && boardState.currentPathType === 'run'
-                ? 'bg-[#059669] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-            title="Flecha Discontinua (Movimiento / Desmarque)"
-          >
-            <TrendingUp className="w-4 h-4" />
-            <span className="hidden 2xl:inline">Desmarque</span>
-          </button>
-
-          {/* Conducción (Ondulada) */}
-          <button
-            type="button"
-            onClick={() => handlePathTypeChange('dribble')}
-            className={`h-9 px-2 rounded-md text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 cursor-pointer ${
-              boardState.currentTool === 'draw' && boardState.currentPathType === 'dribble'
-                ? 'bg-[#059669] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-            title="Flecha de Conducción"
-          >
-            <MoveRight className="w-4 h-4" />
-            <span className="hidden 2xl:inline">Conducción</span>
-          </button>
-
-          {/* Toggle Curva / Recta */}
-          <button
-            type="button"
-            onClick={() => {
-              toggleArrowMode();
-              if (boardState.currentTool !== 'draw') {
-                handlePathTypeChange(boardState.currentPathType || 'pass');
-              }
-            }}
-            className={`h-9 px-2 rounded-md text-[11px] font-bold border transition-colors flex items-center gap-1 shrink-0 cursor-pointer ${
-              isCurveMode
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                : 'bg-slate-50 text-slate-600 border-slate-200 hover:text-slate-900'
-            }`}
-            title={isCurveMode ? 'Modo Curva Activo (clic para Recta)' : 'Activar Flecha Curva'}
-          >
-            <Spline className="w-3.5 h-3.5" />
-            <span>{isCurveMode ? 'Curva' : 'Recta'}</span>
-          </button>
-
-          <div className="w-px h-6 bg-slate-200 mx-0.5 shrink-0" />
-
-          {/* Formas / Zonas y Texto */}
-          <button
-            type="button"
-            onClick={() => handleToolChange('rectangle')}
-            className={`h-9 w-9 rounded-md transition-colors flex items-center justify-center shrink-0 cursor-pointer ${
-              boardState.currentTool === 'rectangle'
-                ? 'bg-[#059669] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-            title="Zona Rectangular"
-          >
-            <Box className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleToolChange('circle')}
-            className={`h-9 w-9 rounded-md transition-colors flex items-center justify-center shrink-0 cursor-pointer ${
-              boardState.currentTool === 'circle'
-                ? 'bg-[#059669] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-            title="Zona Circular"
-          >
-            <Circle className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleToolChange('polygon')}
-            className={`h-9 w-9 rounded-md transition-colors flex items-center justify-center shrink-0 cursor-pointer ${
-              boardState.currentTool === 'polygon'
-                ? 'bg-[#059669] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-            title="Polígono Libre"
-          >
-            <Triangle className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleToolChange('line')}
-            className={`h-9 w-9 rounded-md transition-colors flex items-center justify-center shrink-0 cursor-pointer ${
-              boardState.currentTool === 'line'
-                ? 'bg-[#059669] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-            title="Línea Recta"
-          >
-            <Minus className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              addToken('text', 'Nota táctica en campo');
-            }}
-            className="h-9 w-9 rounded-md transition-colors text-slate-600 hover:bg-amber-50 hover:text-amber-600 flex items-center justify-center shrink-0 cursor-pointer"
-            title="Añadir Nota Táctica en Campo (arrastrable; doble clic para escribir)"
-          >
-            <Type className="w-4 h-4" />
-          </button>
-
-          <div className="w-px h-6 bg-slate-200 mx-0.5 shrink-0" />
-
-          {/* Paleta Compacta de Colores */}
-          <div className="flex items-center gap-1 px-1 shrink-0">
-            {COLORS.map(color => (
-              <button
-                key={color}
-                type="button"
-                onClick={() => handleColorChange(color)}
-                className={`w-4 h-4 shrink-0 rounded-full border transition-transform hover:scale-125 cursor-pointer ${
-                  boardState.drawingColor === color
-                    ? 'border-slate-900 ring-2 ring-[#059669] scale-110'
-                    : 'border-slate-300'
-                }`}
-                style={{ backgroundColor: color }}
-                title="Color de dibujo"
-              />
-            ))}
-          </div>
-        </div>
+        <ToolbarDrawingControls manager={manager} />
 
         {/* GRUPO CENTRAL: 3 Botones de Bandejas Desplegables */}
         <div className="flex items-center gap-1.5 shrink-0">

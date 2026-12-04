@@ -33,12 +33,16 @@ export interface PathVisual {
   head: HeadKind;
 }
 
-export function getPathVisual(type: string): PathVisual {
+export function isFreehandPath(path: Pick<DrawingPath, 'type'>): boolean {
+  return path.type === 'freehand';
+}
+
+export function getPathVisual(type: string, customStrokeWidth?: number): PathVisual {
   switch (type) {
     case 'shot':     return { strokeWidth: 1.8, head: 'arrow' };
     case 'run':      return { strokeWidth: 2, dash: '8 6', head: 'arrow' };
     case 'dashed':   return { strokeWidth: 2, dash: '8 6', head: 'none' };
-    case 'freehand': return { strokeWidth: 2, head: 'none' };
+    case 'freehand': return { strokeWidth: customStrokeWidth || 3.5, head: 'none' };
     case 'block':    return { strokeWidth: 2.5, head: 'bar' };
     default:         return { strokeWidth: 2, head: 'arrow' }; // pass, dribble, arrow
   }
@@ -200,13 +204,80 @@ const EMPTY_GEOMETRY: PathGeometry = { d: '', head: null, headD: null };
  * Its direction is the final tangent of the stroke, and the body ends exactly on the
  * centre of the triangle's base so the tip stays sharp and clean.
  */
+/**
+ * Ramer-Douglas-Peucker simplification for freehand polylines in pitch % [0..100] space.
+ * Keeps strokes lightweight in JSON while preserving curves and corners.
+ */
+function rdpSimplify(points: Point[], epsilon: number): Point[] {
+  if (points.length <= 2) return points;
+  const first = points[0];
+  const last = points[points.length - 1];
+  let maxDist = 0;
+  let splitIdx = 0;
+
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = distancePointToSegment(points[i], first, last);
+    if (d > maxDist) {
+      maxDist = d;
+      splitIdx = i;
+    }
+  }
+
+  if (maxDist > epsilon) {
+    const left = rdpSimplify(points.slice(0, splitIdx + 1), epsilon);
+    const right = rdpSimplify(points.slice(splitIdx), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [first, last];
+}
+
+export function simplifyFreehandPoints(points: Point[], epsilon = 0.22): Point[] {
+  if (!points || points.length === 0) return [];
+  if (points.length <= 2) {
+    return points.map(p => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }));
+  }
+  const simplified = rdpSimplify(points, epsilon);
+  return simplified.map(p => ({
+    x: Math.round(p.x * 100) / 100,
+    y: Math.round(p.y * 100) / 100,
+  }));
+}
+
+/**
+ * Builds a continuous smoothed quadratic SVG path using midpoints between samples.
+ */
+export function buildFreehandSvgPath(points: Point[], width: number, height: number): string {
+  if (!points || points.length === 0 || width <= 0 || height <= 0) return '';
+  const px = points.map(p => toPx(p, width, height));
+  if (px.length === 1) {
+    return `M ${fmt(px[0].x)} ${fmt(px[0].y)} L ${fmt(px[0].x + 0.4)} ${fmt(px[0].y)}`;
+  }
+  if (px.length === 2) {
+    return `M ${fmt(px[0].x)} ${fmt(px[0].y)} L ${fmt(px[1].x)} ${fmt(px[1].y)}`;
+  }
+
+  const parts: string[] = [`M ${fmt(px[0].x)} ${fmt(px[0].y)}`];
+  for (let i = 1; i < px.length - 1; i++) {
+    const midX = (px[i].x + px[i + 1].x) / 2;
+    const midY = (px[i].y + px[i + 1].y) / 2;
+    parts.push(`Q ${fmt(px[i].x)} ${fmt(px[i].y)} ${fmt(midX)} ${fmt(midY)}`);
+  }
+  const last = px[px.length - 1];
+  parts.push(`L ${fmt(last.x)} ${fmt(last.y)}`);
+  return parts.join(' ');
+}
+
 export function buildPathGeometry(
-  path: Pick<DrawingPath, 'points' | 'type' | 'curved'>,
+  path: Pick<DrawingPath, 'points' | 'type' | 'curved' | 'strokeWidth' | 'isFreehand'>,
   width: number,
   height: number,
   scale = 1
 ): PathGeometry {
   if (width <= 0 || height <= 0) return EMPTY_GEOMETRY;
+  if (path.type === 'freehand') {
+    const d = buildFreehandSvgPath(path.points || [], width, height);
+    return { d, head: null, headD: null };
+  }
   const pct = resolveStroke(path);
   if (!pct) return EMPTY_GEOMETRY;
 
@@ -267,7 +338,13 @@ function densify(s: Stroke, segments: number): Point[] {
 // ── Hit testing ───────────────────────────────────────────────
 
 /** Distance in px from a pixel point to the rendered centre line of a path. */
-export function distanceToPath(path: Pick<DrawingPath, 'points' | 'curved'>, p: Point, width: number, height: number): number {
+export function distanceToPath(path: Pick<DrawingPath, 'points' | 'curved' | 'type'>, p: Point, width: number, height: number): number {
+  if (path.type === 'freehand' && path.points?.length >= 2) {
+    const px = path.points.map(pt => toPx(pt, width, height));
+    let best = Infinity;
+    for (let i = 1; i < px.length; i++) best = Math.min(best, distancePointToSegment(p, px[i - 1], px[i]));
+    return best;
+  }
   const pct = resolveStroke(path);
   if (!pct) return Infinity;
   const s: Stroke = {
@@ -299,12 +376,16 @@ export function findPathAt(
  * Calculates the exact midpoint (in px) of a path.
  * - Straight vector: ((x1 + x2) / 2, (y1 + y2) / 2)
  * - Quadratic curve: point at t = 0.5 of the Bézier curve
+ * - Freehand polyline: point at half the pixel arc length
  */
 export function getPathMidpointPx(
-  path: Pick<DrawingPath, 'points' | 'curved'>,
+  path: Pick<DrawingPath, 'points' | 'curved' | 'type'>,
   width: number,
   height: number
 ): Point | null {
+  if (path.type === 'freehand' && path.points?.length >= 2) {
+    return midByArcLength(path.points.map(pt => toPx(pt, width, height)));
+  }
   const pct = resolveStroke(path);
   if (!pct) return null;
   const s: Stroke = {

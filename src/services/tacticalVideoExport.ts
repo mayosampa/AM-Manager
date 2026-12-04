@@ -240,7 +240,7 @@ function drawPaths(
     const geom = buildPathGeometry(path, fw, fh, 1.1);
     if (!geom.d && !geom.headD) continue;
 
-    const visual = getPathVisual(path.type);
+    const visual = getPathVisual(path.type, path.strokeWidth);
     ctx.save();
     ctx.translate(fx, fy);
 

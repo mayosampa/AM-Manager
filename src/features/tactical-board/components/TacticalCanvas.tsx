@@ -41,26 +41,10 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
     onBeforeMutate: manager.pushHistorySnapshot,
   });
 
-  const onPointerDown = (e: React.PointerEvent) => {
-    if (!shapeTool.onPointerDown(e)) {
-      handleBoardPointerDown(e);
-    }
-  };
-
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (!shapeTool.onPointerMove(e)) {
-      handleBoardPointerMove(e);
-    }
-  };
-
-  const onPointerUp = (e: React.PointerEvent) => {
-    shapeTool.onPointerUp();
-    handleBoardPointerUp(e);
-  };
-
-  const onDoubleClick = () => {
-    shapeTool.onDoubleClick();
-  };
+  const onPointerDown = (e: React.PointerEvent) => { if (!shapeTool.onPointerDown(e)) handleBoardPointerDown(e); };
+  const onPointerMove = (e: React.PointerEvent) => { if (!shapeTool.onPointerMove(e)) handleBoardPointerMove(e); };
+  const onPointerUp = (e: React.PointerEvent) => { shapeTool.onPointerUp(); handleBoardPointerUp(e); };
+  const onDoubleClick = () => shapeTool.onDoubleClick();
 
   const pitchW = size.width || parseFloat(pitchSize.width) || 100;
   const pitchH = size.height || parseFloat(pitchSize.height) || 100;
@@ -68,45 +52,42 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
     ? boardState.tokens.find(t => t.id === boardState.selectedTokenId)
     : undefined;
 
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const payloadStr = e.dataTransfer.getData('application/json');
+    if (!payloadStr || !containerRef.current) return;
+    try {
+      const payload = JSON.parse(payloadStr);
+      const innerBoard = boardRef.current || containerRef.current.firstElementChild;
+      if (!innerBoard) return;
+      const rect = innerBoard.getBoundingClientRect();
+      const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+      const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+      if (payload.tokenType) {
+        const id = manager.addToken(payload.tokenType);
+        manager.updateToken(id, { position: { x, y } });
+      } else {
+        const safeColor = payload.color && payload.color !== '#3b82f6' ? payload.color : '#ef4444';
+        manager.addPlayer('home', String(payload.number), payload.id, { x, y }, safeColor, payload.name);
+      }
+    } catch {
+      // ignore malformed drop payload
+    }
+  };
+
   return (
-    <div
-      className="flex-1 min-h-0 min-w-0 h-full relative flex items-center justify-center bg-[#0f5132] p-2 sm:p-3 overflow-hidden select-none"
-      ref={containerRef}
-    >
+    <div className="flex-1 min-h-0 min-w-0 h-full relative flex items-center justify-center bg-[#0f5132] p-2 sm:p-3 overflow-hidden select-none overscroll-none" ref={containerRef}>
       <div
         ref={boardRef}
-        className="relative bg-[#15803d] ring-4 ring-[#15803d] rounded-xs shadow-md touch-none shrink-0"
+        className={`relative bg-[#15803d] ring-4 ring-[#15803d] rounded-xs shadow-md touch-none shrink-0 ${boardState.currentTool === 'draw' ? 'cursor-crosshair' : ''}`}
         style={{ width: pitchSize.width, height: pitchSize.height, touchAction: 'none' }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerLeave={onPointerUp}
+        onPointerCancel={onPointerUp}
         onDoubleClick={onDoubleClick}
         onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
-        onDrop={(e) => {
-          e.preventDefault();
-          const payloadStr = e.dataTransfer.getData('application/json');
-          if (payloadStr && containerRef.current) {
-            try {
-              const payload = JSON.parse(payloadStr);
-              const innerBoard = boardRef.current || containerRef.current.firstElementChild;
-              if (innerBoard) {
-                const rect = innerBoard.getBoundingClientRect();
-                const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-                const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
-                if (payload.tokenType) {
-                  const id = manager.addToken(payload.tokenType);
-                  manager.updateToken(id, { position: { x, y } });
-                } else {
-                  const safeColor = payload.color && payload.color !== '#3b82f6' ? payload.color : '#ef4444';
-                  manager.addPlayer('home', String(payload.number), payload.id, { x, y }, safeColor, payload.name);
-                }
-              }
-            } catch {
-              // ignore malformed drop payload
-            }
-          }
-        }}
+        onDrop={handleDrop}
       >
         <SVGGlobals />
         <PitchLines />
@@ -151,14 +132,8 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
             );
           })}
 
-          {/* Draft Shape while drawing */}
-          {shapeTool.preview && shapeTool.preview.mode === 'draft' && (
-            <GeometricShapeItem
-              shape={shapeTool.preview.shape}
-              width={pitchW}
-              height={pitchH}
-              isSelected={false}
-            />
+          {shapeTool.preview?.mode === 'draft' && (
+            <GeometricShapeItem shape={shapeTool.preview.shape} width={pitchW} height={pitchH} isSelected={false} />
           )}
 
           <PathsLayer
@@ -167,6 +142,7 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
             height={pitchH}
             liveColor={boardState.drawingColor}
             liveType={boardState.currentPathType || 'arrow'}
+            liveStrokeWidth={boardState.strokeWidth}
             livePathRef={livePathRef}
             liveHeadRef={liveHeadRef}
             currentTool={boardState.currentTool}
@@ -177,7 +153,6 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
           />
         </svg>
 
-        {/* Capa de Fichas, Material y Notas Tácticas — contenedor pointer-events-none */}
         <div className="absolute inset-0 pointer-events-none z-20">
           {boardState.tokens.map(token => (
             <BoardTokenItem
@@ -195,18 +170,13 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
           ))}
         </div>
 
-        {/* MENÚ CONTEXTUAL DEL TOKEN SELECCIONADO */}
         {selectedToken && (
           <ContextualTokenMenu
             token={selectedToken}
             onDuplicate={manager.duplicateToken}
             onDelete={manager.deleteSelectedToken}
             onEdit={() => onEditToken?.(selectedToken.id)}
-            onColorChange={
-              ['player', 'text'].includes(selectedToken.type)
-                ? () => onEditToken?.(selectedToken.id)
-                : undefined
-            }
+            onColorChange={['player', 'text'].includes(selectedToken.type) ? () => onEditToken?.(selectedToken.id) : undefined}
             onScaleDelta={(delta) => manager.scaleSelectedToken(delta, selectedToken.id)}
           />
         )}
