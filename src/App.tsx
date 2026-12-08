@@ -96,6 +96,7 @@ function resolveInitialUnauthView(): UnauthView {
 
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>('home');
+  const [libraryInitialTab, setLibraryInitialTab] = useState<'private' | 'club' | 'community' | undefined>(undefined);
   const [selectedSessionDateKey, setSelectedSessionDateKey] = useState<string>(() => getLocalTodayDateString());
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const { sessionId } = useSession();
@@ -362,7 +363,7 @@ export default function App() {
                     </div>
                   )}
                   {navItem('home', 'Resumen', IconDashboard)}
-                  {isCoordinator && navItem('club-dashboard', '🏛️ Panel de Club', Building2)}
+                  {isCoordinator && navItem('club-dashboard', 'Panel de Club', Building2)}
                   {navItem('calendar', 'Planificador', IconPlanner)}
                   {navItem('session-prep', 'Preparación de Sesiones', ClipboardList)}
                 </div>
@@ -427,7 +428,14 @@ export default function App() {
                   }
                 >
                   {activeView === 'home' && <HomeScreen onNavigate={setActiveView} />}
-                  {activeView === 'club-dashboard' && isCoordinator && <ClubDashboardScreen />}
+                  {activeView === 'club-dashboard' && isCoordinator && (
+                    <ClubDashboardScreen
+                      onOpenClubLibrary={() => {
+                        setLibraryInitialTab('club');
+                        setActiveView('library');
+                      }}
+                    />
+                  )}
                   {activeView === 'roster' && <TeamManagement />}
                   {activeView === 'fines' && <FinesManagement />}
                   {activeView === 'settings' && <SettingsScreen />}
@@ -439,6 +447,8 @@ export default function App() {
                   {activeView === 'library' && (
                     <LibraryScreen
                       onNavigate={setActiveView}
+                      initialTab={libraryInitialTab}
+                      onConsumeInitialTab={() => setLibraryInitialTab(undefined)}
                       onOpenSessionPrep={(dateKey) => {
                         setSelectedSessionDateKey(dateKey);
                         setActiveView('session-prep');

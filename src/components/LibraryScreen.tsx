@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Filter } from 'lucide-react';
 import { Exercise, useSession } from '../context/SessionContext';
 import { useTeam } from '../context/TeamContext';
@@ -16,6 +16,8 @@ import { LibraryModals } from '../features/library/components/LibraryModals';
 interface LibraryScreenProps {
   onNavigate?: (view: 'tactics') => void;
   onOpenSessionPrep?: (dateKey: string) => void;
+  initialTab?: 'private' | 'club' | 'community';
+  onConsumeInitialTab?: () => void;
 }
 
 const mapLegacyCategory = (cat: string) =>
@@ -33,13 +35,16 @@ const getCategoryColor = (cat: string) =>
     ABP: 'text-purple-700 border-purple-200 bg-purple-50',
   }[cat] || 'text-slate-700 border-slate-200 bg-slate-100');
 
-export function LibraryScreen({ onNavigate, onOpenSessionPrep }: LibraryScreenProps) {
+export function LibraryScreen({ onNavigate, onOpenSessionPrep, initialTab, onConsumeInitialTab }: LibraryScreenProps) {
   const { savedExercises, deleteExercise, loadExerciseToBoard, saveExercise, cloneExerciseToPrivate, toggleShareExercise } = useSession();
   const { activeTeam, customCategories, updateCustomCategories } = useTeam();
   const { membership } = useClubMembership();
 
   const [librarySection, setLibrarySection] = useState<'exercises' | 'sessions'>('exercises');
-  const [libraryTab, setLibraryTab] = useState<'private' | 'club' | 'community'>('private');
+  const [libraryTab, setLibraryTab] = useState<'private' | 'club' | 'community'>(initialTab || 'private');
+  useEffect(() => {
+    if (initialTab) { setLibrarySection('exercises'); setLibraryTab(initialTab); onConsumeInitialTab?.(); }
+  }, [initialTab, onConsumeInitialTab]);
   const [selectedCategory, setSelectedCategory] = useState('Todas');
   const [selectedModality, setSelectedModality] = useState<'Todas' | 'F7' | 'F11'>('Todas');
   const [searchQuery, setSearchQuery] = useState('');

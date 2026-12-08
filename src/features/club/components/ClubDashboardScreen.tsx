@@ -1,31 +1,39 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, Eye, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowRight, Building2, Eye, Loader2, RefreshCw } from 'lucide-react';
 import { useClubMembership } from '../hooks/useClubMembership';
 import {
   formatClubRoleLabel,
   getClubDashboardSummary,
   type ClubDashboardSummary,
+  type ClubTeamOverview,
 } from '../services/clubService';
+import { ClubWeekendAgendaCard } from './ClubWeekendAgendaCard';
 import { ClubTeamsOverviewGrid } from './ClubTeamsOverviewGrid';
 import { ClubStaffAndInvitePanel } from './ClubStaffAndInvitePanel';
+import { ClubTeamInspectorModal } from './ClubTeamInspectorModal';
 
-export const ClubDashboardScreen: React.FC = () => {
+interface ClubDashboardScreenProps {
+  onOpenClubLibrary?: () => void;
+}
+
+export const ClubDashboardScreen: React.FC<ClubDashboardScreenProps> = ({ onOpenClubLibrary }) => {
   const { membership, isCoordinator, loading: loadingMembership, refresh: refreshMembership } = useClubMembership();
   const [summary, setSummary] = useState<ClubDashboardSummary | null>(null);
   const [loadingData, setLoadingData] = useState(false);
+  const [inspectedTeam, setInspectedTeam] = useState<ClubTeamOverview | null>(null);
 
   const loadSummary = useCallback(async () => {
     if (!membership.club?.id || !isCoordinator) return;
     setLoadingData(true);
     try {
-      const res = await getClubDashboardSummary(membership.club.id);
+      const res = await getClubDashboardSummary(membership.club.id, membership.members);
       setSummary(res);
     } catch {
       setSummary(null);
     } finally {
       setLoadingData(false);
     }
-  }, [membership.club?.id, isCoordinator]);
+  }, [membership.club?.id, membership.members, isCoordinator]);
 
   useEffect(() => {
     void loadSummary();
@@ -52,6 +60,11 @@ export const ClubDashboardScreen: React.FC = () => {
     );
   }
 
+  const handleInspectTeamById = (teamId: string) => {
+    const found = (summary?.teams || []).find(t => t.id === teamId) || null;
+    if (found) setInspectedTeam(found);
+  };
+
   return (
     <div className="max-w-7xl mx-auto w-full flex flex-col gap-6 pb-20">
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
@@ -62,7 +75,7 @@ export const ClubDashboardScreen: React.FC = () => {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">
-                🏛️ Panel de Club · {membership.club.name}
+                Panel de Club · {membership.club.name}
               </h1>
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#059669] text-[11px] font-semibold">
                 {formatClubRoleLabel(membership.role)}
@@ -72,7 +85,7 @@ export const ClubDashboardScreen: React.FC = () => {
               </span>
             </div>
             <p className="text-[12px] text-slate-500 mt-1">
-              Supervisa los equipos vinculados al club, técnicos conectados y actividad metodológica.
+              Centro de control deportivo: agenda del club, pulso de asistencia, disponibilidad y cuerpo técnico.
             </p>
           </div>
         </div>
@@ -93,28 +106,53 @@ export const ClubDashboardScreen: React.FC = () => {
           { label: 'Equipos del Club', value: summary?.teams.length ?? 0 },
           { label: 'Jugadores Activos', value: summary?.totalPlayers ?? 0 },
           { label: 'Partidos Registrados', value: summary?.totalMatches ?? 0 },
-          { label: 'Tareas en Mi Club', value: summary?.clubExercisesCount ?? 0 },
         ].map(kpi => (
           <div key={kpi.label} className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
             <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{kpi.label}</span>
             <div className="font-mono tabular-nums text-[22px] font-bold text-slate-900 mt-0.5">{kpi.value}</div>
           </div>
         ))}
+
+        <button
+          type="button"
+          onClick={onOpenClubLibrary}
+          className="bg-white hover:bg-emerald-50/50 border border-slate-200 hover:border-emerald-300 rounded-xl p-4 shadow-xs text-left transition-colors cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 group-hover:text-[#059669]">
+              Tareas en Mi Club
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#059669] transition-transform group-hover:translate-x-0.5" />
+          </div>
+          <div className="font-mono tabular-nums text-[22px] font-bold text-slate-900 mt-0.5">
+            {summary?.clubExercisesCount ?? 0}
+          </div>
+        </button>
       </div>
+
+      <ClubWeekendAgendaCard
+        upcomingMatches10d={summary?.upcomingMatches10d || []}
+        nextFallbackMatch={summary?.nextFallbackMatch || null}
+        onInspectTeam={handleInspectTeamById}
+      />
 
       <div>
         <h2 className="text-[12px] font-bold uppercase tracking-wider text-slate-500 mb-3">
           Equipos vinculados ({summary?.teams.length ?? 0})
         </h2>
-        <ClubTeamsOverviewGrid teams={summary?.teams || []} />
+        <ClubTeamsOverviewGrid teams={summary?.teams || []} onInspectTeam={setInspectedTeam} />
       </div>
 
       <ClubStaffAndInvitePanel
         club={membership.club}
         currentUserId={membership.userId}
+        currentUserRole={membership.role}
         members={membership.members}
+        teams={summary?.teams || []}
         onRefresh={refreshMembership}
       />
+
+      <ClubTeamInspectorModal team={inspectedTeam} onClose={() => setInspectedTeam(null)} />
     </div>
   );
 };

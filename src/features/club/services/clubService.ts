@@ -3,6 +3,24 @@ import { requireAuthUserId } from '../../../services/authSession';
 import { cacheService } from '../../../services/cacheService';
 import type { ExerciseDTO, ExerciseVisibility } from '../../../infrastructure/database/db';
 import { db } from '../../../services/db';
+import {
+  buildClubDashboardAnalytics,
+  type ClubAgendaMatchItem,
+  type ClubInspectorMatchItem,
+  type ClubInspectorPlayerItem,
+  type ClubInspectorSessionItem,
+  type ClubTeamOverview,
+  type CoachActivityStatus,
+} from '../domain/clubAnalytics';
+
+export type {
+  ClubAgendaMatchItem,
+  ClubInspectorMatchItem,
+  ClubInspectorPlayerItem,
+  ClubInspectorSessionItem,
+  ClubTeamOverview,
+  CoachActivityStatus,
+};
 
 export type ClubRole = 'owner' | 'coordinator' | 'coach' | 'analyst';
 
@@ -18,6 +36,8 @@ export interface ClubMemberItem {
   userId: string;
   role: ClubRole;
   createdAt?: string;
+  fullName?: string;
+  email?: string;
 }
 
 export interface ClubMembershipSnapshot {
@@ -27,23 +47,10 @@ export interface ClubMembershipSnapshot {
   members: ClubMemberItem[];
 }
 
-export interface ClubTeamOverview {
-  id: string;
-  name: string;
-  modality: string;
-  ownerUserId?: string;
-  playersCount: number;
-  injuredCount: number;
-  suspendedCount: number;
-  matchesPlayed: number;
-  wins: number;
-  draws: number;
-  losses: number;
-  sessionsCount: number;
-}
-
 export interface ClubDashboardSummary {
   teams: ClubTeamOverview[];
+  upcomingMatches10d: ClubAgendaMatchItem[];
+  nextFallbackMatch: ClubAgendaMatchItem | null;
   clubExercisesCount: number;
   totalPlayers: number;
   totalMatches: number;
@@ -100,13 +107,9 @@ export async function getCurrentClubMembership(): Promise<ClubMembershipSnapshot
   const myRow = myRows[0];
   const clubId = myRow.club_id as string;
 
-  const [{ data: clubRow }, { data: allMemberRows }] = await Promise.all([
+  const [{ data: clubRow }, rpcMembersRes] = await Promise.all([
     supabase.from('clubs').select('*').eq('id', clubId).maybeSingle(),
-    supabase
-      .from('club_members')
-      .select('club_id, user_id, role, created_at')
-      .eq('club_id', clubId)
-      .order('created_at', { ascending: true }),
+    supabase.rpc('get_club_members_with_profiles', { p_club_id: clubId }),
   ]);
 
   const club: ClubInfo | null = clubRow
@@ -118,12 +121,30 @@ export async function getCurrentClubMembership(): Promise<ClubMembershipSnapshot
       }
     : { id: clubId, name: 'Mi Club', slug: null, inviteCode: null };
 
-  const members: ClubMemberItem[] = (allMemberRows || []).map(r => ({
-    clubId: r.club_id,
-    userId: r.user_id,
-    role: (r.role || 'coach') as ClubRole,
-    createdAt: r.created_at,
-  }));
+  let members: ClubMemberItem[] = [];
+  if (!rpcMembersRes.error && Array.isArray(rpcMembersRes.data) && rpcMembersRes.data.length > 0) {
+    members = rpcMembersRes.data.map((r: any) => ({
+      clubId,
+      userId: r.user_id,
+      role: (r.role || 'coach') as ClubRole,
+      createdAt: r.joined_at,
+      fullName: r.full_name ? String(r.full_name).trim() : undefined,
+      email: r.email ? String(r.email).trim() : undefined,
+    }));
+  } else {
+    const { data: fallbackRows } = await supabase
+      .from('club_members')
+      .select('club_id, user_id, role, created_at')
+      .eq('club_id', clubId)
+      .order('created_at', { ascending: true });
+
+    members = (fallbackRows || []).map(r => ({
+      clubId: r.club_id,
+      userId: r.user_id,
+      role: (r.role || 'coach') as ClubRole,
+      createdAt: r.created_at,
+    }));
+  }
 
   return {
     userId,
@@ -204,6 +225,47 @@ export async function updateClubInviteCode(clubId: string, nextCode: string): Pr
   return cleaned;
 }
 
+export async function regenerateClubInviteCode(clubId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('regenerate_club_invite_code', { p_club_id: clubId });
+  if (error) {
+    throw new Error(error.message || 'No se pudo regenerar el código de invitación.');
+  }
+  const nextCode =
+    typeof data === 'string'
+      ? data.trim()
+      : String((data as { invite_code?: string } | null)?.invite_code || '').trim();
+  if (!nextCode) {
+    throw new Error('No se recibió un nuevo código de invitación desde el servidor.');
+  }
+  notifyClubMembershipChanged();
+  return nextCode;
+}
+
+export async function manageClubMember(params: {
+  clubId: string;
+  targetUserId: string;
+  action: 'role' | 'remove';
+  newRole?: 'coordinator' | 'coach' | 'analyst';
+}): Promise<void> {
+  const currentUserId = await requireAuthUserId();
+  if (params.targetUserId === currentUserId) {
+    throw new Error('No puedes modificar ni revocar tu propia sesión desde este panel.');
+  }
+
+  const { error } = await supabase.rpc('manage_club_member', {
+    p_club_id: params.clubId,
+    p_target_user_id: params.targetUserId,
+    p_action: params.action,
+    p_new_role: params.action === 'role' ? params.newRole ?? null : null,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'No se pudo gestionar el miembro del club.');
+  }
+
+  notifyClubMembershipChanged();
+}
+
 export async function updateExerciseVisibility(
   exercise: ExerciseDTO,
   visibility: ExerciseVisibility,
@@ -227,71 +289,33 @@ export async function updateExerciseVisibility(
 }
 
 /**
- * Resumen ejecutivo de solo lectura para Coordinadores / Propietarios del club.
+ * Centro de control de solo lectura para Coordinadores / Propietarios del club.
  */
-export async function getClubDashboardSummary(clubId: string): Promise<ClubDashboardSummary> {
+export async function getClubDashboardSummary(
+  clubId: string,
+  members?: ClubMemberItem[]
+): Promise<ClubDashboardSummary> {
   const [{ data: teamsRows }, { data: matchRows }, { data: planRows }, { data: exRows }] = await Promise.all([
-    supabase.from('teams').select('id, name, modality, players, user_id, club_id').eq('club_id', clubId),
+    supabase.from('teams').select('id, name, modality, players, active_call_up, user_id, club_id').eq('club_id', clubId),
     supabase.from('match_history').select('id, team_id, data').eq('club_id', clubId),
     supabase.from('season_plan').select('id, data').eq('club_id', clubId),
     supabase.from('exercises').select('id, visibility').eq('club_id', clubId).eq('visibility', 'club'),
   ]);
 
-  const matchesByTeam = new Map<string, any[]>();
-  for (const row of matchRows || []) {
-    const tid = row.team_id || row.data?.teamId;
-    if (!tid) continue;
-    const arr = matchesByTeam.get(tid) || [];
-    arr.push(row.data || {});
-    matchesByTeam.set(tid, arr);
-  }
-
-  const sessionsByTeam = new Map<string, number>();
-  for (const row of planRows || []) {
-    const idStr = String(row.id || '');
-    if (!idStr.startsWith('plan_')) continue;
-    const tid = idStr.slice(5);
-    const planObj = (row.data || {}) as Record<string, any>;
-    let count = 0;
-    for (const day of Object.values(planObj)) {
-      if (day && day.type === 'training' && !day.isRestDay) count += 1;
-    }
-    sessionsByTeam.set(tid, count);
-  }
-
-  const teams: ClubTeamOverview[] = (teamsRows || []).map(row => {
-    const players = Array.isArray(row.players) ? row.players.filter(Boolean) : [];
-    const activePlayers = players.filter((p: any) => p.isActive !== false);
-    const tMatches = matchesByTeam.get(row.id) || [];
-    let wins = 0;
-    let draws = 0;
-    let losses = 0;
-    for (const m of tMatches) {
-      if (m.matchResult === 'Victoria') wins += 1;
-      else if (m.matchResult === 'Empate') draws += 1;
-      else if (m.matchResult === 'Derrota') losses += 1;
-    }
-    return {
-      id: row.id,
-      name: row.name || 'Equipo',
-      modality: row.modality || 'F11',
-      ownerUserId: row.user_id,
-      playersCount: activePlayers.length,
-      injuredCount: activePlayers.filter((p: any) => p.status === 'injured').length,
-      suspendedCount: activePlayers.filter((p: any) => p.isSuspended).length,
-      matchesPlayed: tMatches.length,
-      wins,
-      draws,
-      losses,
-      sessionsCount: sessionsByTeam.get(row.id) || 0,
-    };
+  const analytics = buildClubDashboardAnalytics({
+    teamRows: teamsRows || [],
+    matchRows: matchRows || [],
+    planRows: planRows || [],
+    members,
   });
 
   return {
-    teams,
+    teams: analytics.teams,
+    upcomingMatches10d: analytics.upcomingMatches10d,
+    nextFallbackMatch: analytics.nextFallbackMatch,
     clubExercisesCount: (exRows || []).length,
-    totalPlayers: teams.reduce((acc, t) => acc + t.playersCount, 0),
-    totalMatches: teams.reduce((acc, t) => acc + t.matchesPlayed, 0),
-    totalSessions: teams.reduce((acc, t) => acc + t.sessionsCount, 0),
+    totalPlayers: analytics.totalPlayers,
+    totalMatches: analytics.totalMatches,
+    totalSessions: analytics.totalSessions,
   };
 }
