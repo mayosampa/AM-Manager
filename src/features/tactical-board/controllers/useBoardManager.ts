@@ -1,10 +1,11 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { BoardState, BoardToken, Point, ToolMode, DrawingPath, GeometricShape, SavedScene, TeamType, ArrowMode } from '../../../types';
+import { BoardState, BoardToken, Point, ToolMode, DrawingPath, GeometricShape, SavedScene, TeamType, ArrowMode, PitchType } from '../../../types';
 import { useSession } from '../../../context/SessionContext';
 import { useTeam } from '../../../context/TeamContext';
 import { cacheService } from '../../../services/cacheService';
 import { fitStroke, strokeToPoints, buildPathGeometry, findPathAt, resolveStroke, getPathMidpointPx, simplifyFreehandPoints, buildFreehandSvgPath, Stroke } from '../utils/arrowGeometry';
 import { FORMATIONS, toOwnHalf, findFreeSlot } from '../constants/formations';
+import { normalizePitchType } from '../utils/pitchGeometry';
 
 /** Minimum pointer travel (in % of pitch) before a new freehand point is recorded. */
 const DRAW_DECIMATION_PCT = 0.35;
@@ -43,7 +44,8 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
     drawingColor: initialFreehand ? '#eab308' : '#ffffff',
     strokeWidth: 3.5,
     laneOverlay: 'none',
-    arrowMode: 'straight'
+    arrowMode: 'straight',
+    pitchType: 'full',
   }));
 
   const [savedScenes, setSavedScenes] = useState<SavedScene[]>(() => {
@@ -52,21 +54,27 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
     if (initialScenes) {
       return initialScenes
         .filter((s: any) => s && (s.state || s.boardState))
-        .map((s: any, i: number) => ({
-          ...s,
-          title: s.title || `Fotograma ${i + 1}`,
-          state: s.state || s.boardState,
-        }));
+        .map((s: any, i: number) => {
+          const st = s.state || s.boardState;
+          return {
+            ...s,
+            title: s.title || `Fotograma ${i + 1}`,
+            state: { ...st, pitchType: normalizePitchType(st?.pitchType ?? loadedExercise?.pitchType ?? loadedExercise?.modality) },
+          };
+        });
     }
     const parsed = cacheService.get<any[]>('am_manager_scenes', []);
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((s: any) => s && (s.state || s.boardState))
-      .map((s: any, i: number) => ({
-        ...s,
-        title: s.title || `Fotograma ${i + 1}`,
-        state: s.state || s.boardState,
-      }));
+      .map((s: any, i: number) => {
+        const st = s.state || s.boardState;
+        return {
+          ...s,
+          title: s.title || `Fotograma ${i + 1}`,
+          state: { ...st, pitchType: normalizePitchType(st?.pitchType) },
+        };
+      });
   });
 
   useEffect(() => {
@@ -83,6 +91,7 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
     duration: number;
     modality: 'F7' | 'F11' | 'Universal';
     notes: string;
+    visibility?: 'private' | 'club';
   }>(() => ({
     id: loadedExercise?.isCommunityOfficial ? undefined : loadedExercise?.id,
     createdAt: loadedExercise?.isCommunityOfficial ? undefined : loadedExercise?.createdAt,
@@ -93,6 +102,7 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
       (loadedExercise?.modality as 'F7' | 'F11' | 'Universal') ||
       (loadedExercise?.format === 'F7' ? 'F7' : loadedExercise?.format === 'F11' ? 'F11' : 'Universal'),
     notes: loadedExercise?.notes || loadedExercise?.description || '',
+    visibility: loadedExercise?.visibility === 'club' ? 'club' : 'private',
   }));
 
   // Sync when loading an exercise from Library
@@ -101,16 +111,26 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
     if (loadedExercise) {
       const incomingScenes = loadedExercise.scenes || (loadedExercise as any).frames || [];
       const initialBoard = loadedExercise.boardState || incomingScenes[0]?.state;
-      if (initialBoard) setBoardState({ strokeWidth: 3.5, ...initialBoard });
+      const resolvedPitchType = normalizePitchType(
+        initialBoard?.pitchType ?? loadedExercise.pitchType ?? loadedExercise.modality
+      );
+      if (initialBoard) {
+        setBoardState({ strokeWidth: 3.5, ...initialBoard, pitchType: resolvedPitchType });
+      } else {
+        setBoardState(prev => ({ ...prev, pitchType: resolvedPitchType }));
+      }
       if (incomingScenes.length > 0) {
         setSavedScenes(
           incomingScenes
             .filter((s: any) => s && (s.state || s.boardState))
-            .map((s: any, i: number) => ({
-              ...s,
-              title: s.title || `Fotograma ${i + 1}`,
-              state: s.state || s.boardState,
-            }))
+            .map((s: any, i: number) => {
+              const st = s.state || s.boardState;
+              return {
+                ...s,
+                title: s.title || `Fotograma ${i + 1}`,
+                state: { ...st, pitchType: normalizePitchType(st?.pitchType ?? resolvedPitchType) },
+              };
+            })
         );
       }
       setExerciseMeta({
@@ -123,6 +143,7 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
           (loadedExercise.modality as 'F7' | 'F11' | 'Universal') ||
           (loadedExercise.format === 'F7' ? 'F7' : loadedExercise.format === 'F11' ? 'F11' : 'Universal'),
         notes: loadedExercise.notes || loadedExercise.description || '',
+        visibility: loadedExercise.visibility === 'club' ? 'club' : 'private',
       });
       clearLoadedExercise(); // Consume it once loaded
     }
@@ -1180,6 +1201,7 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
     strokeWidth: rawState.strokeWidth || 3.5,
     laneOverlay: rawState.laneOverlay || 'none',
     arrowMode: rawState.arrowMode || 'straight',
+    pitchType: normalizePitchType(rawState.pitchType),
   }), []);
 
   const saveScene = useCallback((title: string) => {
@@ -1231,6 +1253,17 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
     setBoardState(prev => ({ ...prev, laneOverlay: overlay }));
   }, []);
 
+  const setPitchType = useCallback((nextPitchType: PitchType) => {
+    const normalized = normalizePitchType(nextPitchType);
+    setBoardState(prev => ({ ...prev, pitchType: normalized }));
+    setSavedScenes(prev =>
+      prev.map(scene => ({
+        ...scene,
+        state: { ...scene.state, pitchType: normalized },
+      }))
+    );
+  }, []);
+
   return {
     boardRef,
     boardState,
@@ -1262,6 +1295,8 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
     duplicateToken,
     deleteSelectedShape,
     setLaneOverlay,
+    pitchType: normalizePitchType(boardState.pitchType),
+    setPitchType,
     handleRotateStart,
     handleScaleStart,
     rotateSelectedToken,

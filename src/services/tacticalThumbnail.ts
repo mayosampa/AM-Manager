@@ -1,5 +1,6 @@
-import { BoardState, BoardToken, DrawingPath, GeometricShape, LaneOverlayType } from '../types';
+import { BoardState, BoardToken, DrawingPath, GeometricShape, LaneOverlayType, PitchType } from '../types';
 import { buildPathGeometry, getPathVisual } from '../features/tactical-board/utils/arrowGeometry';
+import { drawCanvasPitch, normalizePitchType, resolveExercisePitchType } from '../features/tactical-board/utils/pitchGeometry';
 
 export interface ThumbnailRenderOptions {
   width?: number;
@@ -38,83 +39,8 @@ function extractFirstBoardState(source: ThumbnailSource): BoardState | null {
   return null;
 }
 
-function drawPitchBase(ctx: CanvasRenderingContext2D, w: number, h: number) {
-  const stripes = 10;
-  const stripeW = w / stripes;
-  for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#14532d' : '#166534';
-    ctx.fillRect(i * stripeW, 0, stripeW + 0.5, h);
-  }
-
-  const pad = Math.round(w * 0.025);
-  const fw = w - pad * 2;
-  const fh = h - pad * 2;
-  const midX = pad + fw / 2;
-  const midY = pad + fh / 2;
-
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-  ctx.lineWidth = Math.max(1.2, w / 280);
-
-  // Outer lines & halfway
-  ctx.strokeRect(pad, pad, fw, fh);
-  ctx.beginPath();
-  ctx.moveTo(midX, pad);
-  ctx.lineTo(midX, pad + fh);
-  ctx.stroke();
-
-  // Center circle & spot
-  const centerR = fh * 0.16;
-  ctx.beginPath();
-  ctx.arc(midX, midY, centerR, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(midX, midY, Math.max(2, w / 160), 0, Math.PI * 2);
-  ctx.fill();
-
-  // Penalty & goal boxes
-  const penW = fw * 0.157;
-  const penH = fh * 0.59;
-  const penY = pad + (fh - penH) / 2;
-  ctx.strokeRect(pad, penY, penW, penH);
-  ctx.strokeRect(pad + fw - penW, penY, penW, penH);
-
-  const goalBoxW = fw * 0.052;
-  const goalBoxH = fh * 0.27;
-  const goalBoxY = pad + (fh - goalBoxH) / 2;
-  ctx.strokeRect(pad, goalBoxY, goalBoxW, goalBoxH);
-  ctx.strokeRect(pad + fw - goalBoxW, goalBoxY, goalBoxW, goalBoxH);
-
-  // Penalty spots & arcs
-  const penSpotOffset = fw * 0.105;
-  const leftSpotX = pad + penSpotOffset;
-  const rightSpotX = pad + fw - penSpotOffset;
-  const dArc = pad + penW - leftSpotX;
-  const arcAngle = Math.acos(Math.min(0.99, Math.max(-0.99, dArc / centerR)));
-
-  ctx.beginPath();
-  ctx.arc(leftSpotX, midY, Math.max(1.5, w / 190), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(leftSpotX, midY, centerR, -arcAngle, arcAngle);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(rightSpotX, midY, Math.max(1.5, w / 190), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(rightSpotX, midY, centerR, Math.PI - arcAngle, Math.PI + arcAngle);
-  ctx.stroke();
-
-  // Goals
-  const goalH = fh * 0.14;
-  const goalY = pad + (fh - goalH) / 2;
-  const goalD = Math.max(4, pad * 0.65);
-  ctx.strokeRect(pad - goalD, goalY, goalD, goalH);
-  ctx.strokeRect(pad + fw, goalY, goalD, goalH);
-
-  ctx.restore();
+function drawPitchBase(ctx: CanvasRenderingContext2D, w: number, h: number, pitchType: PitchType = 'full') {
+  drawCanvasPitch(ctx, 0, 0, w, h, pitchType);
 }
 
 function drawLaneOverlay(ctx: CanvasRenderingContext2D, overlay: LaneOverlayType | undefined, w: number, h: number) {
@@ -381,8 +307,8 @@ function drawToken(ctx: CanvasRenderingContext2D, token: BoardToken, w: number, 
 }
 
 /**
- * Renders the first frame / BoardState onto an offscreen 105:68 canvas (default 480x310)
- * and returns a compact WebP/JPEG data URL.
+ * Renders the first frame / BoardState onto an offscreen canvas matching full (105:68)
+ * or expanded half-pitch (68:52.5) geometry and returns a compact WebP/JPEG data URL.
  */
 export function renderTacticalThumbnail(
   source: ThumbnailSource,
@@ -392,8 +318,9 @@ export function renderTacticalThumbnail(
   const state = extractFirstBoardState(source);
   if (!state) return '';
 
+  const pitchType = resolveExercisePitchType(source) === 'half' || normalizePitchType(state.pitchType) === 'half' ? 'half' : 'full';
   const width = options.width ?? 480;
-  const height = options.height ?? 310;
+  const height = options.height ?? (pitchType === 'half' ? 371 : 310);
   const mimeType = options.mimeType ?? 'image/webp';
   const quality = options.quality ?? 0.72;
 
@@ -404,7 +331,7 @@ export function renderTacticalThumbnail(
     const ctx = canvas.getContext('2d');
     if (!ctx) return '';
 
-    drawPitchBase(ctx, width, height);
+    drawPitchBase(ctx, width, height, pitchType);
     drawLaneOverlay(ctx, state.laneOverlay, width, height);
     drawShapes(ctx, state.shapes, width, height);
     drawPaths(ctx, state.paths, width, height);
@@ -429,6 +356,7 @@ export function renderTacticalThumbnail(
  */
 export function getOrRenderExerciseThumbnail(exercise: {
   id?: string;
+  pitchType?: PitchType;
   thumbnailUrl?: string;
   boardState?: BoardState;
   scenes?: Array<{ state?: BoardState }>;
@@ -440,11 +368,12 @@ export function getOrRenderExerciseThumbnail(exercise: {
   const state = extractFirstBoardState(exercise);
   if (!state) return '';
 
-  const key = `${exercise.id || 'anon'}:${state.tokens?.length || 0}:${state.paths?.length || 0}:${state.shapes?.length || 0}:${state.laneOverlay || 'none'}`;
+  const pitchType = normalizePitchType(state.pitchType ?? exercise.pitchType);
+  const key = `${exercise.id || 'anon'}:${pitchType}:${state.tokens?.length || 0}:${state.paths?.length || 0}:${state.shapes?.length || 0}:${state.laneOverlay || 'none'}`;
   const cached = thumbnailMemoryCache.get(key);
   if (cached) return cached;
 
-  const generated = renderTacticalThumbnail(state);
+  const generated = renderTacticalThumbnail({ ...state, pitchType });
   if (generated) {
     if (thumbnailMemoryCache.size > 150) {
       const firstKey = thumbnailMemoryCache.keys().next().value;

@@ -42,12 +42,16 @@ export class ExerciseRepository {
   }
 
   async cloneToPrivate(source: ExerciseDTO, thumbnailUrl?: string): Promise<ExerciseDTO> {
+    const userId = await requireAuthUserId();
     const sourceScenes = source.scenes || source.frames || [];
     const clonedId = crypto.randomUUID();
     const cloned: ExerciseDTO = {
       ...source,
       id: clonedId,
       createdAt: Date.now(),
+      ownerUserId: userId,
+      clubId: null,
+      visibility: 'private',
       isCommunityOfficial: false,
       isSharedToCommunity: false,
       thumbnailUrl: thumbnailUrl ?? source.thumbnailUrl ?? '',

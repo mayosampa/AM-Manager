@@ -1,0 +1,120 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Building2, Eye, Loader2, RefreshCw } from 'lucide-react';
+import { useClubMembership } from '../hooks/useClubMembership';
+import {
+  formatClubRoleLabel,
+  getClubDashboardSummary,
+  type ClubDashboardSummary,
+} from '../services/clubService';
+import { ClubTeamsOverviewGrid } from './ClubTeamsOverviewGrid';
+import { ClubStaffAndInvitePanel } from './ClubStaffAndInvitePanel';
+
+export const ClubDashboardScreen: React.FC = () => {
+  const { membership, isCoordinator, loading: loadingMembership, refresh: refreshMembership } = useClubMembership();
+  const [summary, setSummary] = useState<ClubDashboardSummary | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
+
+  const loadSummary = useCallback(async () => {
+    if (!membership.club?.id || !isCoordinator) return;
+    setLoadingData(true);
+    try {
+      const res = await getClubDashboardSummary(membership.club.id);
+      setSummary(res);
+    } catch {
+      setSummary(null);
+    } finally {
+      setLoadingData(false);
+    }
+  }, [membership.club?.id, isCoordinator]);
+
+  useEffect(() => {
+    void loadSummary();
+  }, [loadSummary]);
+
+  if (loadingMembership) {
+    return (
+      <div className="flex-1 flex items-center justify-center py-20 text-slate-500 text-[13px] gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-[#059669]" />
+        <span>Cargando Panel de Club...</span>
+      </div>
+    );
+  }
+
+  if (!membership.club || !isCoordinator) {
+    return (
+      <div className="max-w-3xl mx-auto bg-white border border-slate-200 rounded-xl p-10 text-center shadow-xs">
+        <Building2 className="w-8 h-8 text-slate-400 mx-auto mb-3" />
+        <h2 className="text-[16px] font-bold text-slate-900 mb-1">Acceso reservado a Coordinación</h2>
+        <p className="text-[13px] text-slate-500">
+          El Panel de Club solo está disponible para cuentas con rol de Propietario o Coordinador del club.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-7xl mx-auto w-full flex flex-col gap-6 pb-20">
+      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+        <div className="flex items-start gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+            <Building2 className="w-5 h-5 text-[#059669]" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-[19px] font-bold text-slate-900 tracking-tight">
+                🏛️ Panel de Club · {membership.club.name}
+              </h1>
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#059669] text-[11px] font-semibold">
+                {formatClubRoleLabel(membership.role)}
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[10.5px] font-medium">
+                <Eye className="w-3 h-3" /> Vista ejecutiva (solo lectura)
+              </span>
+            </div>
+            <p className="text-[12px] text-slate-500 mt-1">
+              Supervisa los equipos vinculados al club, técnicos conectados y actividad metodológica.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void loadSummary()}
+          disabled={loadingData}
+          className="h-9 px-3.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer self-start sm:self-center"
+        >
+          {loadingData ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5 text-[#059669]" />}
+          <span>Actualizar resumen</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {[
+          { label: 'Equipos del Club', value: summary?.teams.length ?? 0 },
+          { label: 'Jugadores Activos', value: summary?.totalPlayers ?? 0 },
+          { label: 'Partidos Registrados', value: summary?.totalMatches ?? 0 },
+          { label: 'Tareas en Mi Club', value: summary?.clubExercisesCount ?? 0 },
+        ].map(kpi => (
+          <div key={kpi.label} className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">{kpi.label}</span>
+            <div className="font-mono tabular-nums text-[22px] font-bold text-slate-900 mt-0.5">{kpi.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div>
+        <h2 className="text-[12px] font-bold uppercase tracking-wider text-slate-500 mb-3">
+          Equipos vinculados ({summary?.teams.length ?? 0})
+        </h2>
+        <ClubTeamsOverviewGrid teams={summary?.teams || []} />
+      </div>
+
+      <ClubStaffAndInvitePanel
+        club={membership.club}
+        currentUserId={membership.userId}
+        members={membership.members}
+        onRefresh={refreshMembership}
+      />
+    </div>
+  );
+};

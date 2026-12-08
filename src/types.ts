@@ -50,6 +50,8 @@ export interface GeometricShape {
 
 export type LaneOverlayType = 'none' | '5-lanes' | 'grid-3x6' | 'quarters' | 'thirds' | 'position-play' | 'zone-14';
 
+export type PitchType = 'full' | 'half';
+
 export interface BoardState {
   tokens: BoardToken[];
   paths: DrawingPath[];
@@ -63,6 +65,7 @@ export interface BoardState {
   strokeWidth?: number;
   laneOverlay: LaneOverlayType;
   arrowMode?: ArrowMode;
+  pitchType?: PitchType;
 }
 
 export interface SavedScene {
@@ -212,6 +215,19 @@ export type RfafMatchDayItem = FedMatchDayItem;
 export type RfafStandingRow = FedStandingRow;
 export type RfafPlayerCandidate = FedPlayerCandidate;
 
+export interface DisciplineRulesConfig {
+  enabled: boolean;
+  yellowCycleLimit: number;
+  countedMatchTypes: Array<'Liga' | 'Copa' | 'Torneo'>;
+}
+
+export interface PlayerDisciplineState {
+  initialCycleYellows?: number;
+  pendingSuspensionMatches?: number;
+  suspensionNote?: string;
+  lastClearedAtMatchId?: string;
+}
+
 export interface Player {
   id: string;
   number: number;
@@ -219,11 +235,13 @@ export interface Player {
   positionGroup: PositionGroup;
   position: string;
   secondaryPosition?: string;
+  originOrLicense?: string;
   form?: number; // legacy
   minutes?: number; // legacy
   status: 'available' | 'injured' | 'unavailable';
   isSuspended?: boolean;
   suspensionReason?: string;
+  disciplineState?: PlayerDisciplineState;
   rfafName?: string;
   rfafCycleCards?: number;
   isCarriedOverSuspension?: boolean;

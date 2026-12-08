@@ -1,5 +1,5 @@
 import Dexie, { Table } from 'dexie';
-import { BoardState, BoardToken, DrawingPath } from '../../types';
+import { BoardState, PitchType } from '../../types';
 
 // Data Transfer Objects (DTOs)
 export interface SceneDTO {
@@ -9,11 +9,14 @@ export interface SceneDTO {
   state: BoardState;
 }
 
+export type ExerciseVisibility = 'private' | 'club';
+
 export interface ExerciseDTO {
   id: string;
   title: string;
   category: string;
   modality?: 'F7' | 'F11' | 'Universal';
+  pitchType?: PitchType;
   phase?: string;
   format?: 'F11' | 'F7' | 'Ambos';
   durationMin?: number;
@@ -24,6 +27,9 @@ export interface ExerciseDTO {
   description?: string;
   coachingPoints?: string[];
   authorName?: string;
+  ownerUserId?: string;
+  clubId?: string | null;
+  visibility?: ExerciseVisibility;
   isCommunityOfficial?: boolean;
   isSharedToCommunity?: boolean;
   thumbnailUrl: string;

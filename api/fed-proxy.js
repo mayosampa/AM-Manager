@@ -61,8 +61,8 @@ async function verifySupabaseJwt(req) {
     return { ok: false, status: 401, error: 'Autenticación requerida. Inicia sesión para consultar la competición.' };
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
   if (!supabaseUrl || !supabaseAnonKey) {
     return { ok: false, status: 503, error: 'Configuración de autenticación no disponible en el servidor.' };
   }

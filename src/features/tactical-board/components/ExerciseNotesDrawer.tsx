@@ -9,6 +9,7 @@ export interface ExerciseMetaState {
   duration: number;
   modality: 'F7' | 'F11' | 'Universal';
   notes: string;
+  visibility?: 'private' | 'club';
 }
 
 interface Props {

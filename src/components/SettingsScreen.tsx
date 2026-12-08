@@ -8,21 +8,24 @@ import { TeamWorkspaceSection } from '../features/settings/components/TeamWorksp
 import { ClubIdentityAndMethodologySection } from '../features/settings/components/ClubIdentityAndMethodologySection';
 import { CoachProfileSection } from '../features/settings/components/CoachProfileSection';
 import { AccountLegalSection } from '../features/settings/components/AccountLegalSection';
+import { DisciplineRulesSection } from '../features/discipline/components/DisciplineRulesSection';
+import { ClubWorkspaceSection } from '../features/club/components/ClubWorkspaceSection';
+import type { DisciplineRulesConfig } from '../types';
 
 const TeamsAdminModal = lazy(() => import('./TeamsAdminModal').then(m => ({ default: m.TeamsAdminModal })));
 
-interface TeamSettings {
+interface TeamSettingsForm {
   crestUrl: string;
   defaultFormation: string;
   homeStadium?: string;
-  youthPrivacyMode?: boolean;
+  disciplineRules?: DisciplineRulesConfig;
 }
 
 export function SettingsScreen() {
   const { teams, activeTeam, activeTeamId, selectTeam, createTeam, updateTeam, customCategories, updateCustomCategories, teamSettings, updateTeamSettings } = useTeam();
   const [teamName, setTeamName] = useState('');
   const [homeStadium, setHomeStadium] = useState('');
-  const [settings, setSettings] = useState<TeamSettings>({ crestUrl: '', defaultFormation: '4-3-3' });
+  const [settings, setSettings] = useState<TeamSettingsForm>({ crestUrl: '', defaultFormation: '4-3-3' });
   const [savedNotice, setSavedNotice] = useState(false);
   const [profileClubName, setProfileClubName] = useState('');
   const [showTeamsAdminModal, setShowTeamsAdminModal] = useState(false);
@@ -88,23 +91,15 @@ export function SettingsScreen() {
         <Shield className="w-8 h-8 text-slate-400" />
         <h2 className="text-[16px] font-semibold text-slate-900">Ningún equipo seleccionado</h2>
         <div className="flex flex-wrap items-center justify-center gap-3 mt-2">
-          <button
-            onClick={() => setShowTeamsAdminModal(true)}
-            className="h-9 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-md text-[12px] font-medium flex items-center gap-2 cursor-pointer"
-          >
+          <button onClick={() => setShowTeamsAdminModal(true)} className="h-9 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-md text-[12px] font-medium flex items-center gap-2 cursor-pointer">
             ⚙️ Administrar Equipos
           </button>
-          <button
-            onClick={() => createTeam(profileClubName && !/^sin\s*equipo$/i.test(profileClubName) ? profileClubName : 'Nuevo Equipo', 'F11')}
-            className="h-9 px-4 bg-[#059669] hover:bg-[#047857] text-white rounded-md text-[12px] font-semibold flex items-center gap-2 cursor-pointer"
-          >
+          <button onClick={() => createTeam(profileClubName && !/^sin\s*equipo$/i.test(profileClubName) ? profileClubName : 'Nuevo Equipo', 'F11')} className="h-9 px-4 bg-[#059669] hover:bg-[#047857] text-white rounded-md text-[12px] font-semibold flex items-center gap-2 cursor-pointer">
             ➕ Crear Nuevo Equipo
           </button>
         </div>
         {showTeamsAdminModal && (
-          <Suspense fallback={null}>
-            <TeamsAdminModal onClose={() => setShowTeamsAdminModal(false)} />
-          </Suspense>
+          <Suspense fallback={null}><TeamsAdminModal onClose={() => setShowTeamsAdminModal(false)} /></Suspense>
         )}
       </div>
     );
@@ -117,24 +112,18 @@ export function SettingsScreen() {
           <h1 className="text-[20px] font-semibold text-slate-900 tracking-[-0.025em] mb-1">Configuración del Proyecto</h1>
           <p className="text-[13px] text-slate-600">Parámetros generales del club, identidad visual, modelo táctico y exportación de datos.</p>
         </div>
-        <button
-          onClick={saveSettings}
-          className="h-8 px-4 rounded-md bg-[#059669] text-white hover:bg-[#047857] text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors shrink-0 cursor-pointer"
-        >
+        <button onClick={saveSettings} className="h-8 px-4 rounded-md bg-[#059669] text-white hover:bg-[#047857] text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors shrink-0 cursor-pointer">
           <Save className="w-3.5 h-3.5" />
           {savedNotice ? 'Guardado' : 'Guardar Cambios'}
         </button>
       </div>
 
       <TeamWorkspaceSection
-        teams={teams}
-        activeTeamId={activeTeamId}
-        selectTeam={selectTeam}
-        createTeam={createTeam}
-        defaultClubName={profileClubName}
-        onOpenTeamsAdmin={() => setShowTeamsAdminModal(true)}
-        onOpenRfafModal={() => setShowRfafModal(true)}
+        teams={teams} activeTeamId={activeTeamId} selectTeam={selectTeam} createTeam={createTeam}
+        defaultClubName={profileClubName} onOpenTeamsAdmin={() => setShowTeamsAdminModal(true)} onOpenRfafModal={() => setShowRfafModal(true)}
       />
+
+      <ClubWorkspaceSection />
 
       <CoachProfileSection onClubNameLoaded={setProfileClubName} />
 
@@ -148,10 +137,16 @@ export function SettingsScreen() {
         onChangeCrestUrl={crestUrl => setSettings({ ...settings, crestUrl })}
         defaultFormation={settings.defaultFormation}
         onChangeDefaultFormation={defaultFormation => setSettings({ ...settings, defaultFormation })}
-        youthPrivacyMode={settings.youthPrivacyMode ?? (activeTeam.modality === 'F7')}
-        onChangeYouthPrivacyMode={youthPrivacyMode => setSettings({ ...settings, youthPrivacyMode })}
         customCategories={customCategories}
         onUpdateCategories={updateCustomCategories}
+      />
+
+      <DisciplineRulesSection
+        value={settings.disciplineRules}
+        onChange={disciplineRules => {
+          setSettings(prev => ({ ...prev, disciplineRules }));
+          void updateTeamSettings({ disciplineRules });
+        }}
       />
 
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-xs">

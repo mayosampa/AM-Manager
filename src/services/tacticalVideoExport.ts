@@ -1,5 +1,6 @@
-import { BoardState, BoardToken, DrawingPath, GeometricShape, Point } from '../types';
+import { BoardState, BoardToken, DrawingPath, GeometricShape, PitchType, Point } from '../types';
 import { buildPathGeometry, getPathVisual } from '../features/tactical-board/utils/arrowGeometry';
+import { drawCanvasPitch, getPitchAspectRatio, normalizePitchType } from '../features/tactical-board/utils/pitchGeometry';
 
 export interface TacticalVideoScene {
   id?: string;
@@ -45,96 +46,10 @@ function drawPitch(
   fx: number,
   fy: number,
   fw: number,
-  fh: number
+  fh: number,
+  pitchType: PitchType = 'full'
 ) {
-  // 1. Alternating Grass Stripes
-  const stripes = 12;
-  const stripeW = fw / stripes;
-  for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#14532d' : '#166534';
-    ctx.fillRect(fx + i * stripeW, fy, stripeW, fh);
-  }
-
-  // 2. Pitch Boundary & Lines
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-  ctx.lineWidth = 2.5;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-
-  // Outer boundary
-  ctx.strokeRect(fx, fy, fw, fh);
-
-  // Halfway line
-  const midX = fx + fw / 2;
-  ctx.beginPath();
-  ctx.moveTo(midX, fy);
-  ctx.lineTo(midX, fy + fh);
-  ctx.stroke();
-
-  // Center circle
-  const centerRadius = fh * 0.17;
-  ctx.beginPath();
-  ctx.arc(midX, fy + fh / 2, centerRadius, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Center spot
-  ctx.beginPath();
-  ctx.arc(midX, fy + fh / 2, 4, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Left Penalty Area
-  const penBoxW = fw * 0.155;
-  const penBoxH = fh * 0.60;
-  const penBoxY = fy + (fh - penBoxH) / 2;
-  ctx.strokeRect(fx, penBoxY, penBoxW, penBoxH);
-
-  // Left Goal Area
-  const goalBoxW = fw * 0.052;
-  const goalBoxH = fh * 0.32;
-  const goalBoxY = fy + (fh - goalBoxH) / 2;
-  ctx.strokeRect(fx, goalBoxY, goalBoxW, goalBoxH);
-
-  // Left Penalty Spot
-  const leftPenSpotX = fx + fw * 0.105;
-  ctx.beginPath();
-  ctx.arc(leftPenSpotX, fy + fh / 2, 3.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Left Penalty Arc (closed seamlessly against penalty area boundary line)
-  const dLeft = (fx + penBoxW) - leftPenSpotX;
-  const angleLeft = Math.acos(Math.min(0.999, Math.max(-0.999, dLeft / centerRadius)));
-  ctx.beginPath();
-  ctx.arc(leftPenSpotX, fy + fh / 2, centerRadius, -angleLeft, angleLeft);
-  ctx.stroke();
-
-  // Right Penalty Area
-  ctx.strokeRect(fx + fw - penBoxW, penBoxY, penBoxW, penBoxH);
-
-  // Right Goal Area
-  ctx.strokeRect(fx + fw - goalBoxW, goalBoxY, goalBoxW, goalBoxH);
-
-  // Right Penalty Spot
-  const rightPenSpotX = fx + fw - fw * 0.105;
-  ctx.beginPath();
-  ctx.arc(rightPenSpotX, fy + fh / 2, 3.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Right Penalty Arc (closed seamlessly against penalty area boundary line)
-  const dRight = rightPenSpotX - (fx + fw - penBoxW);
-  const angleRight = Math.acos(Math.min(0.999, Math.max(-0.999, dRight / centerRadius)));
-  ctx.beginPath();
-  ctx.arc(rightPenSpotX, fy + fh / 2, centerRadius, Math.PI - angleRight, Math.PI + angleRight);
-  ctx.stroke();
-
-  // Goals (Nets outside field)
-  const goalDepth = 14;
-  const goalHeight = fh * 0.18;
-  const goalTop = fy + (fh - goalHeight) / 2;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(fx - goalDepth, goalTop, goalDepth, goalHeight);
-  ctx.strokeRect(fx + fw, goalTop, goalDepth, goalHeight);
-
-  ctx.restore();
+  drawCanvasPitch(ctx, fx, fy, fw, fh, pitchType);
 }
 
 /**
@@ -795,11 +710,15 @@ export async function exportTacticalVideo(
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('No se pudo inicializar el contexto de renderizado 2D.');
 
-  // Field dimensions inside canvas (leaving room for header and borders)
-  const fx = 20;
-  const fy = 68;
-  const fw = CANVAS_WIDTH - 40;
-  const fh = CANVAS_HEIGHT - 82;
+  // Field dimensions inside canvas centered cleanly to match full (105:68) or half-pitch (68:52.5)
+  const videoPitchType = normalizePitchType(scenes[0]?.state?.pitchType ?? input.boardState?.pitchType);
+  const availW = CANVAS_WIDTH - 40;
+  const availH = CANVAS_HEIGHT - 82;
+  const aspect = getPitchAspectRatio(videoPitchType);
+  const fw = Math.min(availW, availH * aspect);
+  const fh = fw / aspect;
+  const fx = (CANVAS_WIDTH - fw) / 2;
+  const fy = 68 + (availH - fh) / 2;
 
   const framesPerTransition = Math.floor(FPS * TRANSITION_SECONDS);
   const pauseFrames = Math.floor(FPS * PAUSE_SECONDS);
@@ -820,7 +739,7 @@ export async function exportTacticalVideo(
 
     // Draw header banner and pitch
     drawHeaderBanner(ctx, title, category, sceneIdx, scenes.length);
-    drawPitch(ctx, fx, fy, fw, fh);
+    drawPitch(ctx, fx, fy, fw, fh, normalizePitchType(stateA.pitchType ?? videoPitchType));
 
     // Shapes & paths
     const activeShapes = progress < 0.5 ? stateA.shapes : stateB.shapes;

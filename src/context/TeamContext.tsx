@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Team, Player, Fine, StatMetricsConfig, DEFAULT_STAT_METRICS, SancionCompactaUrl, FedStandingRow, FedTeamRef, OfficialCompetitionLink } from '../types';
+import { Team, Player, Fine, StatMetricsConfig, DEFAULT_STAT_METRICS, SancionCompactaUrl, FedStandingRow, FedTeamRef, OfficialCompetitionLink, DisciplineRulesConfig } from '../types';
 import { StandingsZoneConfig } from '../features/rfaf/services/leagueProjectionService';
 import { db } from '../services/db';
 import { supabase } from '../services/supabase';
@@ -23,11 +23,8 @@ export interface TeamSettings {
   whatsappTemplate?: string;
   exerciseCategories?: string[];
   statMetrics?: StatMetricsConfig;
-  /**
-   * Modo Fútbol Base (Privacidad Reforzada): oculta foto, fecha de nacimiento y
-   * datos antropométricos en fichas de jugadores (por defecto true en F7).
-   */
-  youthPrivacyMode?: boolean;
+  /** Reglas internas de ciclo de amarillas y sanciones del equipo (100% interno). */
+  disciplineRules?: DisciplineRulesConfig;
   /**
    * Vínculo con la competición oficial (federación). La clave `rfafLink` se conserva
    * por compatibilidad con los ajustes ya guardados en Supabase.
@@ -55,7 +52,12 @@ export interface TeamSettings {
   standingsZones?: StandingsZoneConfig;
 }
 
-const DEFAULT_SETTINGS: TeamSettings = { crestUrl: '', defaultFormation: '4-3-3', statMetrics: DEFAULT_STAT_METRICS };
+const DEFAULT_SETTINGS: TeamSettings = {
+  crestUrl: '',
+  defaultFormation: '4-3-3',
+  statMetrics: DEFAULT_STAT_METRICS,
+  disciplineRules: { enabled: true, yellowCycleLimit: 5, countedMatchTypes: ['Liga'] },
+};
 const settingsKey = (teamId: string) => `settings_${teamId}`;
 const legacyCategoriesKey = (teamId: string) => `categories_${teamId}`;
 const localMetricsKey = (teamId: string) => `am_stat_metrics_${teamId}`;

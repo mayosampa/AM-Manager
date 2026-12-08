@@ -9,6 +9,7 @@ interface RfafSyncModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTab?: 'calendar' | 'standings';
+  defaultOpenManual?: boolean;
   onCalendarUpdated?: () => void;
 }
 
@@ -21,6 +22,7 @@ export const RfafSyncModal: React.FC<RfafSyncModalProps> = ({
   isOpen,
   onClose,
   initialTab = 'calendar',
+  defaultOpenManual = false,
   onCalendarUpdated,
 }) => {
   const [activeTab, setActiveTab] = useState<'calendar' | 'standings'>(initialTab);
@@ -146,6 +148,7 @@ export const RfafSyncModal: React.FC<RfafSyncModalProps> = ({
               rfafStandingsUrl={sharedUrl}
               onChangeUrl={setSharedUrl}
               onSaveStandings={handleSaveStandings}
+              defaultOpenSourceBar={defaultOpenManual}
             />
           )}
         </div>

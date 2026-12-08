@@ -224,7 +224,13 @@ export const db: DataService = {
           if (cached) return cached;
           fail('getExercises', error);
         }
-        const mapped = (data || []).map(row => ({ ...row.data, id: row.id }));
+        const mapped: ExerciseDTO[] = (data || []).map(row => ({
+          ...(row.data || {}),
+          id: row.id,
+          ownerUserId: row.user_id || row.data?.ownerUserId,
+          clubId: row.club_id ?? row.data?.clubId ?? null,
+          visibility: (row.visibility || row.data?.visibility || 'private') as 'private' | 'club',
+        }));
         cacheService.set('exercises', mapped);
         return mapped;
       } catch (err) {
@@ -236,13 +242,26 @@ export const db: DataService = {
 
   async saveExercise(exercise: ExerciseDTO): Promise<void> {
     const userId = await requireAuthUserId();
+    const visibility = exercise.visibility === 'club' && exercise.clubId ? 'club' : 'private';
+    const normalized: ExerciseDTO = {
+      ...exercise,
+      ownerUserId: exercise.ownerUserId || userId,
+      clubId: exercise.clubId ?? null,
+      visibility,
+    };
     const cached = cacheService.get<ExerciseDTO[]>('exercises', []);
-    const updated = [exercise, ...cached.filter(e => e.id !== exercise.id)];
+    const updated = [normalized, ...cached.filter(e => e.id !== normalized.id)];
     cacheService.set('exercises', updated);
 
     const { error } = await upsertScoped(
       'exercises',
-      { id: exercise.id, title: exercise.title, data: exercise },
+      {
+        id: normalized.id,
+        title: normalized.title,
+        visibility,
+        club_id: normalized.clubId,
+        data: normalized,
+      },
       userId
     );
     if (error) fail('saveExercise', error);

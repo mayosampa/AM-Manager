@@ -11,6 +11,7 @@ import { ExerciseDTO } from '../../../infrastructure/database/db';
 import { drawUnifiedPdfHeader, resolveShieldDataUrl } from '../../../services/pdfHeaderHelper';
 import { cacheService } from '../../../services/cacheService';
 import { renderTacticalThumbnail } from '../../../services/tacticalThumbnail';
+import { resolveExercisePitchType } from '../utils/pitchGeometry';
 
 export interface BoardPdfOptions {
   title?: string;
@@ -303,9 +304,12 @@ export async function exportBoardToPDF(
 export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> {
   const { jsPDF } = await import('jspdf');
   const firstState = exercise.scenes?.[0]?.state || exercise.frames?.[0]?.state || exercise.boardState;
+  const pitchType = resolveExercisePitchType(exercise);
+  const renderW = 960;
+  const renderH = pitchType === 'half' ? 741 : 620;
   const dataUrl = renderTacticalThumbnail(firstState, {
-    width: 960,
-    height: 620,
+    width: renderW,
+    height: renderH,
     mimeType: 'image/png',
     quality: 0.92,
   });
@@ -370,7 +374,7 @@ export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> 
 
   const contentTop = HEADER_H + 5;
   const contentH = PAGE_H - contentTop - MARGIN;
-  const imgAspect = 960 / 620;
+  const imgAspect = renderW / renderH;
 
   if (notesText) {
     const GAP = 6;

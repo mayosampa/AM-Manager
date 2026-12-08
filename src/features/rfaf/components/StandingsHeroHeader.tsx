@@ -1,7 +1,8 @@
 import React from 'react';
-import { CheckCircle2, Loader2, RefreshCw, Settings2, Trophy } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ClipboardPaste, Loader2, RefreshCw, Settings2, Trophy, X } from 'lucide-react';
 import { FedStandingRow } from '../../../types';
 import { getZoneMeta, StandingsZoneConfig } from '../services/leagueProjectionService';
+import type { StandingsSyncBanner } from '../hooks/useStandingsHub';
 
 interface StandingsHeroHeaderProps {
   compName: string;
@@ -9,12 +10,14 @@ interface StandingsHeroHeaderProps {
   myClubName: string;
   lastUpdated?: string;
   syncing: boolean;
-  toast: string | null;
+  toast: StandingsSyncBanner | null;
   myRow?: FedStandingRow;
   standingsCount: number;
   zones: StandingsZoneConfig;
   onQuickRefresh: () => void;
   onOpenConfig: () => void;
+  onOpenManualPaste: () => void;
+  onDismissToast: () => void;
 }
 
 export const StandingsHeroHeader: React.FC<StandingsHeroHeaderProps> = ({
@@ -29,6 +32,8 @@ export const StandingsHeroHeader: React.FC<StandingsHeroHeaderProps> = ({
   zones,
   onQuickRefresh,
   onOpenConfig,
+  onOpenManualPaste,
+  onDismissToast,
 }) => {
   const myDg = myRow ? myRow.gf - myRow.gc : 0;
 
@@ -80,10 +85,57 @@ export const StandingsHeroHeader: React.FC<StandingsHeroHeaderProps> = ({
       </div>
 
       {toast && (
-        <div className="px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[12px] flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0" />
-          <span>{toast}</span>
-        </div>
+        toast.tone === 'error' ? (
+          <div
+            role="alert"
+            className="px-4 py-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs"
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="font-semibold text-rose-800">{toast.message}</p>
+                {(toast.upstreamStatus != null || toast.reason) && (
+                  <p className="font-mono text-[11px] text-amber-800 mt-0.5 break-all">
+                    Diagnóstico: HTTP {toast.upstreamStatus ?? '—'} · {toast.reason || 'sin detalle'}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <button
+                type="button"
+                onClick={onOpenManualPaste}
+                className="h-8 px-3 rounded-md bg-white hover:bg-amber-100/60 border border-amber-300 text-amber-950 font-semibold text-[11.5px] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5 text-rose-600" />
+                <span>Pegar datos manualmente</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDismissToast}
+                aria-label="Cerrar aviso"
+                className="p-1 rounded text-amber-700 hover:text-amber-950 hover:bg-amber-200/50 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[12px] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0" />
+              <span>{toast.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={onDismissToast}
+              aria-label="Cerrar notificación"
+              className="p-1 rounded text-emerald-700 hover:bg-emerald-100 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">

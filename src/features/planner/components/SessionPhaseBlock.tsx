@@ -18,12 +18,15 @@ interface SessionPhaseBlockProps {
   totalPhases: number;
   allPhases: SessionPhaseItem[];
   libraryExercises: Exercise[];
+  clubExercises?: Exercise[];
+  clubName?: string;
   communityExercises?: Exercise[];
   categories: string[];
   onUpdatePhaseMeta: (phaseId: string, patch: Partial<Pick<SessionPhaseItem, 'title' | 'subtitle' | 'colorAccent'>>) => void;
   onMovePhaseOrder: (phaseId: string, direction: 'up' | 'down') => void;
   onDeletePhase: (phaseId: string) => void;
   onAddFromLibrary: (exercise: Exercise, phaseId: string) => void;
+  onCloneToPrivate?: (exercise: Exercise) => Promise<void> | void;
   onAddQuickTask: (
     task: { title: string; duration: number; category: string; dimensions: string; playersCount: string; objective: string; notes: string },
     phaseId: string
@@ -41,12 +44,15 @@ export const SessionPhaseBlock: React.FC<SessionPhaseBlockProps> = ({
   totalPhases,
   allPhases,
   libraryExercises,
+  clubExercises = [],
+  clubName,
   communityExercises = [],
   categories,
   onUpdatePhaseMeta,
   onMovePhaseOrder,
   onDeletePhase,
   onAddFromLibrary,
+  onCloneToPrivate,
   onAddQuickTask,
   onUpdateExercise,
   onMoveExerciseOrder,
@@ -309,9 +315,12 @@ export const SessionPhaseBlock: React.FC<SessionPhaseBlockProps> = ({
         isOpen={showLibraryPicker}
         phaseTitle={phase.title}
         privateExercises={libraryExercises}
+        clubExercises={clubExercises}
+        clubName={clubName}
         communityExercises={communityExercises}
         onClose={() => setShowLibraryPicker(false)}
         onSelect={(ex) => onAddFromLibrary(ex, phase.id)}
+        onCloneToPrivate={onCloneToPrivate}
       />
     </section>
   );

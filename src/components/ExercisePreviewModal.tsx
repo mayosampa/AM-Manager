@@ -11,6 +11,7 @@ import { FreehandSketchToolbar } from '../features/tactical-board/components/Fre
 import { useFreehandSketchOverlay } from '../features/tactical-board/controllers/useFreehandSketchOverlay';
 import { useElementSize, usePitchAspectRatioSize } from '../features/tactical-board/controllers/useElementSize';
 import { exportBoardToPDF } from '../features/tactical-board/services/exportService';
+import { resolveExercisePitchType } from '../features/tactical-board/utils/pitchGeometry';
 import { BoardState } from '../types';
 
 interface Props {
@@ -28,10 +29,11 @@ export function ExercisePreviewModal({ exercise, onClose }: Props) {
   const boardRef = useRef<HTMLDivElement>(null);
   const livePathRef = useRef<SVGPathElement>(null);
   const liveHeadRef = useRef<SVGPolygonElement>(null);
-  const pitchSize = usePitchAspectRatioSize(containerRef, 1, false);
   const boardPixelSize = useElementSize(boardRef);
 
   const sketch = useFreehandSketchOverlay(initialBoard, boardRef, livePathRef);
+  const pitchType = resolveExercisePitchType({ ...exercise, boardState: sketch.boardState });
+  const pitchSize = usePitchAspectRatioSize(containerRef, 1, false, pitchType);
   const pitchW = boardPixelSize.width || parseFloat(pitchSize.width) || 640;
   const pitchH = boardPixelSize.height || parseFloat(pitchSize.height) || 414;
   const hasAnimation = scenes.length > 1;
@@ -124,17 +126,10 @@ export function ExercisePreviewModal({ exercise, onClose }: Props) {
         </div>
 
         <FreehandSketchToolbar
-          sketchTool={sketch.sketchTool}
-          sketchColor={sketch.sketchColor}
-          sketchWidth={sketch.sketchWidth}
-          canUndo={sketch.canUndo}
-          canRedo={sketch.canRedo}
-          onChangeTool={sketch.setSketchTool}
-          onChangeColor={sketch.setSketchColor}
-          onChangeWidth={sketch.setSketchWidth}
-          onUndo={sketch.undo}
-          onRedo={sketch.redo}
-          onClearStrokes={sketch.clearFreehandStrokes}
+          sketchTool={sketch.sketchTool} sketchColor={sketch.sketchColor} sketchWidth={sketch.sketchWidth}
+          canUndo={sketch.canUndo} canRedo={sketch.canRedo} onChangeTool={sketch.setSketchTool}
+          onChangeColor={sketch.setSketchColor} onChangeWidth={sketch.setSketchWidth}
+          onUndo={sketch.undo} onRedo={sketch.redo} onClearStrokes={sketch.clearFreehandStrokes}
         />
 
         <div className="w-full flex flex-col lg:flex-row gap-6 flex-1 min-h-0 overflow-hidden">
@@ -149,7 +144,7 @@ export function ExercisePreviewModal({ exercise, onClose }: Props) {
               style={{ width: pitchSize.width, height: pitchSize.height, touchAction: sketch.sketchTool !== 'none' ? 'none' : 'auto' }}
             >
               <SVGGlobals />
-              <PitchLines />
+              <PitchLines pitchType={pitchType} />
               <TacticalLanes overlayType={sketch.boardState?.laneOverlay || 'none'} />
               <svg className="absolute inset-0 w-full h-full pointer-events-none z-10" viewBox={`0 0 ${pitchW} ${pitchH}`}>
                 {sketch.boardState?.shapes?.map(shape => (

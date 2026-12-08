@@ -24,6 +24,7 @@ export const StandingsScreen: React.FC = () => {
   const hub = useStandingsHub();
   const [activeSubView, setActiveSubView] = useState<StandingsSubView>('split');
   const [showConfigModal, setShowConfigModal] = useState(false);
+  const [openManualPaste, setOpenManualPaste] = useState(false);
   const [scoutingClubName, setScoutingClubName] = useState<string | null>(null);
 
   return (
@@ -39,7 +40,15 @@ export const StandingsScreen: React.FC = () => {
         standingsCount={hub.standings.length}
         zones={hub.zones}
         onQuickRefresh={() => void hub.handleQuickRefresh()}
-        onOpenConfig={() => setShowConfigModal(true)}
+        onOpenConfig={() => {
+          setOpenManualPaste(false);
+          setShowConfigModal(true);
+        }}
+        onOpenManualPaste={() => {
+          setOpenManualPaste(true);
+          setShowConfigModal(true);
+        }}
+        onDismissToast={hub.dismissToast}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -130,7 +139,16 @@ export const StandingsScreen: React.FC = () => {
         </div>
       )}
 
-      <RfafSyncModal isOpen={showConfigModal} onClose={() => setShowConfigModal(false)} initialTab="standings" onCalendarUpdated={() => void hub.loadCompetitionContext()} />
+      <RfafSyncModal
+        isOpen={showConfigModal}
+        onClose={() => {
+          setShowConfigModal(false);
+          setOpenManualPaste(false);
+        }}
+        initialTab="standings"
+        defaultOpenManual={openManualPaste}
+        onCalendarUpdated={() => void hub.loadCompetitionContext()}
+      />
 
       <RivalScoutingModal
         isOpen={Boolean(scoutingClubName)}

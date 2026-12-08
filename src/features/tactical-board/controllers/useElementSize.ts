@@ -1,4 +1,6 @@
 import { RefObject, useEffect, useState } from 'react';
+import type { PitchType } from '../../../types';
+import { getPitchAspectRatio } from '../utils/pitchGeometry';
 
 /**
  * Tracks the real rendered pixel size of an element (ResizeObserver, rAF-coalesced).
@@ -35,22 +37,22 @@ export function useElementSize<T extends HTMLElement>(ref: RefObject<T | null>) 
 }
 
 /**
- * Computes a 105:68 pitch size (CSS width/height strings) from a container ref
- * using the rAF-coalesced ResizeObserver in useElementSize.
- * Fits 100% inside the available central canvas in both normal and fullscreen modes.
+ * Computes a pitch size (CSS width/height strings) matching either Full Pitch (105:68)
+ * or Expanded Half Pitch (68:52.5) with minimal outer green margins.
  */
 export function usePitchAspectRatioSize<T extends HTMLElement>(
   ref: RefObject<T | null>,
-  scale = 0.99,
+  scale = 0.996,
   _isFullscreen = false,
+  pitchType: PitchType = 'full',
 ): { width: string; height: string } {
   const { width, height } = useElementSize(ref);
   if (width <= 0 || height <= 0) {
     return { width: '100%', height: '100%' };
   }
-  const aspect = 105 / 68;
-  const availW = Math.max(0, (width - 16) * scale);
-  const availH = Math.max(0, (height - 16) * scale);
+  const aspect = getPitchAspectRatio(pitchType);
+  const availW = Math.max(0, (width - 6) * scale);
+  const availH = Math.max(0, (height - 6) * scale);
   if (availW <= 0 || availH <= 0) {
     return { width: '100%', height: '100%' };
   }

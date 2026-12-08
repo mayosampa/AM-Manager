@@ -9,6 +9,7 @@ import { ContextualTokenMenu } from './ContextualTokenMenu';
 import { useBoardManager } from '../controllers/useBoardManager';
 import { useElementSize } from '../controllers/useElementSize';
 import { useShapeTool } from '../controllers/useShapeTool';
+import { normalizePitchType } from '../utils/pitchGeometry';
 
 const COLORS = [
   '#ffffff', '#ef4444', '#3b82f6', '#22c55e', '#eab308',
@@ -76,10 +77,10 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
   };
 
   return (
-    <div className="flex-1 min-h-0 min-w-0 h-full relative flex items-center justify-center bg-[#0f5132] p-2 sm:p-3 overflow-hidden select-none overscroll-none" ref={containerRef}>
+    <div className="flex-1 min-h-0 min-w-0 h-full relative flex items-center justify-center bg-[#0f5132] p-0.5 sm:p-1 overflow-hidden select-none overscroll-none" ref={containerRef}>
       <div
         ref={boardRef}
-        className={`relative bg-[#15803d] ring-4 ring-[#15803d] rounded-xs shadow-md touch-none shrink-0 ${boardState.currentTool === 'draw' ? 'cursor-crosshair' : ''}`}
+        className={`relative bg-[#15803d] ring-2 ring-[#15803d] rounded-xs shadow-md touch-none shrink-0 ${boardState.currentTool === 'draw' ? 'cursor-crosshair' : ''}`}
         style={{ width: pitchSize.width, height: pitchSize.height, touchAction: 'none' }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -90,7 +91,7 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
         onDrop={handleDrop}
       >
         <SVGGlobals />
-        <PitchLines />
+        <PitchLines pitchType={normalizePitchType(boardState.pitchType)} />
         <TacticalLanes overlayType={boardState.laneOverlay || 'none'} />
 
         {/* Capa SVG Vectorial (Zonas Geométricas + Flechas) — contenedor pointer-events-none */}

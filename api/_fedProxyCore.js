@@ -85,7 +85,26 @@ function detectCharset(contentType, bytes) {
 }
 
 function decodeBytes(bytes, charset) {
-  const candidates = [charset, charset.startsWith('iso-8859') ? 'latin1' : 'utf-8', 'latin1'];
+  const normalized = String(charset || '').toLowerCase();
+  if (normalized.includes('utf-8') || normalized.includes('utf8')) {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      // El relay o servidor declaró utf-8 pero envió bytes ISO-8859-1/Latin1
+    }
+  } else {
+    // Aun sin cabecera UTF-8, probar si la carga ya vino transcodificada a UTF-8 válido
+    try {
+      const utf8Text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      if (/[^\x00-\x7f]/.test(utf8Text)) {
+        return utf8Text;
+      }
+    } catch {
+      // Contiene bytes 0x80..0xFF de ISO-8859-1/15 -> decodificar abajo
+    }
+  }
+
+  const candidates = [normalized || 'iso-8859-15', normalized.startsWith('iso-8859') ? 'latin1' : 'iso-8859-15', 'latin1', 'utf-8'];
   for (const enc of candidates) {
     try {
       return new TextDecoder(enc).decode(bytes);
@@ -241,10 +260,145 @@ async function rawHttpGet(urlStr, headers, deadlineAt, signal) {
   return await httpsGetIPv4(urlStr, headers, deadlineAt - Date.now());
 }
 
+async function fetchViaOwnRelay(targetUrlStr, deadlineAt, signal) {
+  const rawRelay = String(process.env.FED_RELAY_URL || '').trim();
+  if (!rawRelay) return null;
+
+  let relayEndpoint;
+  try {
+    const base = rawRelay.replace(/\/+$/, '');
+    relayEndpoint = `${base}/?url=${encodeURIComponent(targetUrlStr)}`;
+    new URL(relayEndpoint);
+  } catch {
+    return {
+      ok: false,
+      status: null,
+      html: '',
+      byteLength: 0,
+      reason: 'invalid_fed_relay_url',
+    };
+  }
+
+  const relaySecret = String(process.env.FED_RELAY_SECRET || '').trim();
+  const headers = {
+    Accept:
+      'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+    ...(relaySecret ? { 'x-relay-secret': relaySecret } : {}),
+  };
+
+  try {
+    const remainingMs = Math.max(1500, deadlineAt - Date.now());
+    const controller = new AbortController();
+    const relayTimer = setTimeout(() => controller.abort(), remainingMs);
+    const onParentAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener('abort', onParentAbort, { once: true });
+    }
+
+    let res;
+    try {
+      res = await fetch(relayEndpoint, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers,
+      });
+    } finally {
+      clearTimeout(relayTimer);
+      if (signal) signal.removeEventListener('abort', onParentAbort);
+    }
+
+    const declaredLen = Number(res.headers.get('content-length') || 0);
+    if (declaredLen > MAX_BYTES) {
+      await res.arrayBuffer().catch(() => {});
+      return {
+        ok: false,
+        status: res.status,
+        html: '',
+        byteLength: declaredLen,
+        reason: `relay_response_too_large:${declaredLen}`,
+      };
+    }
+
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > MAX_BYTES) {
+      return {
+        ok: false,
+        status: res.status,
+        html: '',
+        byteLength: bytes.byteLength,
+        reason: `relay_response_too_large:${bytes.byteLength}`,
+      };
+    }
+
+    const html = decodeBytes(bytes, detectCharset(res.headers.get('content-type'), bytes));
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        html,
+        byteLength: bytes.byteLength,
+        reason: `relay_http_${res.status}`,
+      };
+    }
+
+    if (html.includes('No se ha aceptado el cookie')) {
+      return {
+        ok: false,
+        status: res.status,
+        html,
+        byteLength: bytes.byteLength,
+        reason: 'relay_cookie_not_accepted',
+      };
+    }
+
+    if (bytes.byteLength === 0) {
+      return {
+        ok: false,
+        status: res.status,
+        html: '',
+        byteLength: 0,
+        reason: 'relay_empty_body_0_bytes',
+      };
+    }
+
+    if (!isValidCompetitionHtml(html)) {
+      return {
+        ok: false,
+        status: res.status,
+        html,
+        byteLength: bytes.byteLength,
+        reason: `relay_invalid_competition_html_bytes_${bytes.byteLength}`,
+      };
+    }
+
+    return {
+      ok: true,
+      status: res.status,
+      html,
+      byteLength: bytes.byteLength,
+      reason: 'relay_ok',
+    };
+  } catch (err) {
+    if (err?.name === 'AbortError' && signal?.aborted) throw err;
+    return {
+      ok: false,
+      status: null,
+      html: '',
+      byteLength: 0,
+      reason: `relay_network_error:${err?.cause?.code || err?.code || err?.message || 'fetch_failed'}`,
+    };
+  }
+}
+
 /**
  * Descarga la página validada manteniendo una jarra de cookies en memoria durante el apretón de manos
  * Novanet (`302 -> /pnfg/NLogin -> 302 -> NFG_...` o handshake explícito en portada / NLogin)
- * directamente contra el servidor federativo, sin delegar peticiones en relays ni terceros externos.
+ * y, si el origen bloquea o devuelve cuerpo vacío desde Vercel, reintenta a través de
+ * `process.env.FED_RELAY_URL` (Cloudflare Worker propio sobre URL ya validada en lista blanca).
  */
 export async function fetchFederationPage(raw) {
   const initialUrl = validateFederationUrl(raw);
@@ -447,6 +601,7 @@ export async function fetchFederationPage(raw) {
   };
 
   let attempt1 = { ok: false, status: null, html: '', byteLength: 0, reason: 'unknown' };
+  let relayAttempt = null;
   let attempt2 = null;
 
   try {
@@ -469,7 +624,15 @@ export async function fetchFederationPage(raw) {
       };
     }
 
-    // 2. Handshake previo explícito (portada + Novanet NLogin) para capturar cookies y reintentar
+    // 2. Relay propio configurado (`FED_RELAY_URL`) cuando directo falla por 0 bytes, 403, 502 o red
+    if (String(process.env.FED_RELAY_URL || '').trim()) {
+      relayAttempt = await fetchViaOwnRelay(initialUrl.toString(), deadlineAt, controller.signal);
+      if (relayAttempt?.ok) {
+        return relayAttempt.html;
+      }
+    }
+
+    // 3. Handshake previo explícito (portada + Novanet NLogin) para capturar cookies y reintentar
     try {
       await followWithCookies(`${initialUrl.origin}/`, `${initialUrl.origin}/`, {
         isHandshake: true,
@@ -502,11 +665,17 @@ export async function fetchFederationPage(raw) {
       };
     }
 
-    const finalStatus = attempt2?.status ?? attempt1.status ?? null;
-    const finalReason = attempt2 ? `${attempt1.reason}->${attempt2.reason}` : attempt1.reason;
+    const finalStatus = relayAttempt?.status ?? attempt2?.status ?? attempt1.status ?? null;
+    const finalReason = [
+      attempt1.reason,
+      relayAttempt ? `relay:${relayAttempt.reason}` : null,
+      attempt2 ? `hs:${attempt2.reason}` : null,
+    ]
+      .filter(Boolean)
+      .join('->');
 
     throw new FedProxyError(
-      'La web federativa no devolvió datos válidos o rechazó la conexión directa. Puedes copiar y pegar el contenido manualmente en el cuadro de texto.',
+      'La web federativa no devolvió datos válidos o rechazó la conexión directa. Puedes copiar y pegar el contenido manualmente.',
       502,
       {
         upstreamStatus: finalStatus,
@@ -520,7 +689,7 @@ export async function fetchFederationPage(raw) {
       'La web de la competición no respondió a tiempo.',
       504,
       {
-        upstreamStatus: attempt2?.status ?? attempt1.status ?? null,
+        upstreamStatus: relayAttempt?.status ?? attempt2?.status ?? attempt1.status ?? null,
         reason: isAbort ? 'upstream_timeout' : `unexpected_error:${err?.message || 'unknown'}`,
       }
     );

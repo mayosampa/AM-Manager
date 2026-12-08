@@ -119,13 +119,16 @@ export async function fetchRfafHtmlDirect(targetUrl: string): Promise<string> {
     }
 
     const errData = await res.json().catch(() => null);
+    const upstreamStatus = errData?.upstreamStatus ?? res.status;
+    const reason = errData?.reason || null;
     const diag =
-      errData?.reason || errData?.upstreamStatus !== undefined
-        ? ` (Código: ${errData?.upstreamStatus ?? res.status} · ${errData?.reason || 'sin detalle'})`
+      reason || errData?.upstreamStatus !== undefined
+        ? ` (Código: ${upstreamStatus} · ${reason || 'sin detalle'})`
         : '';
-    throw new Error(
+    const err = new Error(
       `${errData?.error || 'No se pudo conectar directamente con la web de la competición. Revisa el enlace o pega el contenido manualmente.'}${diag}`
     );
+    throw Object.assign(err, { upstreamStatus, reason });
   } catch (err: any) {
     clearTimeout(timeout);
     if (err?.name === 'AbortError') {

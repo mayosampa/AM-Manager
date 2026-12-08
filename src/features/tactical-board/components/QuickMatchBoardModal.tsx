@@ -4,8 +4,10 @@ import { useBoardManager } from '../controllers/useBoardManager';
 import { usePitchAspectRatioSize } from '../controllers/useElementSize';
 import { exportBoardToPDF } from '../services/exportService';
 import { FloatingToolbar } from './FloatingToolbar';
+import { PitchTypeSegmentedSwitch } from './PitchTypeSegmentedSwitch';
 import { TacticalCanvas } from './TacticalCanvas';
 import { TokenEditorModal } from './TokenEditorModal';
+import { normalizePitchType } from '../utils/pitchGeometry';
 
 interface QuickMatchBoardModalProps {
   isOpen: boolean;
@@ -19,8 +21,9 @@ export const QuickMatchBoardModal: React.FC<QuickMatchBoardModalProps> = ({
   matchTitle,
 }) => {
   const manager = useBoardManager({ isolated: true, initialFreehand: true });
+  const pitchType = normalizePitchType(manager.boardState.pitchType);
   const containerRef = useRef<HTMLDivElement>(null);
-  const pitchSize = usePitchAspectRatioSize(containerRef, 0.99, true);
+  const pitchSize = usePitchAspectRatioSize(containerRef, 0.996, true, pitchType);
   const [editingTokenId, setEditingTokenId] = useState<string | null>(null);
   const [isPdfLoading, setIsPdfLoading] = useState(false);
 
@@ -66,6 +69,7 @@ export const QuickMatchBoardModal: React.FC<QuickMatchBoardModalProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <PitchTypeSegmentedSwitch value={pitchType} onChange={manager.setPitchType} compact />
           <button
             type="button"
             onClick={manager.undoPath}

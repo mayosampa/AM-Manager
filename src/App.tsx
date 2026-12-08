@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { Loader2, PanelLeftClose, PanelLeftOpen, ChevronUp, Trophy, X, LogOut, AlertTriangle, ClipboardList } from 'lucide-react';
+import { Loader2, PanelLeftClose, PanelLeftOpen, ChevronUp, Trophy, X, LogOut, AlertTriangle, ClipboardList, Building2 } from 'lucide-react';
 import { useSession } from './context/SessionContext';
 import { supabase } from './services/supabase';
 import { performCleanLogout } from './services/authSession';
@@ -18,6 +18,7 @@ import { AmWatermark } from './shared/ui/AmWatermark';
 import { PasswordRecoveryModal } from './features/auth/components/PasswordRecoveryModal';
 import { CookieConsentBanner } from './features/legal/components/CookieConsentBanner';
 import { useTeam } from './context/TeamContext';
+import { useClubMembership } from './features/club/hooks/useClubMembership';
 import {
   IconDashboard,
   IconPlanner,
@@ -45,9 +46,11 @@ const SessionPreparationScreen = React.lazy(() => import('./components/planner/S
 const FinesManagement = React.lazy(() => import('./components/FinesManagement').then(module => ({ default: module.FinesManagement })));
 const RivalsScreen = React.lazy(() => import('./features/rivals/components/RivalsScreen').then(module => ({ default: module.RivalsScreen })));
 const StandingsScreen = React.lazy(() => import('./features/rfaf/components/StandingsScreen').then(module => ({ default: module.StandingsScreen })));
+const ClubDashboardScreen = React.lazy(() => import('./features/club/components/ClubDashboardScreen').then(module => ({ default: module.ClubDashboardScreen })));
 
 export type AppView =
   | 'home'
+  | 'club-dashboard'
   | 'tactics'
   | 'roster'
   | 'match'
@@ -63,6 +66,7 @@ export type AppView =
 
 const VIEW_LABELS: Record<AppView, string> = {
   home: 'Resumen General',
+  'club-dashboard': 'Panel de Club',
   calendar: 'Planificador de Sesiones',
   'session-prep': 'Preparación de Sesiones',
   roster: 'Plantilla',
@@ -96,6 +100,7 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const { sessionId } = useSession();
   const { teamSettings, teams, activeTeam, activeTeamId, selectTeam, syncError, clearSyncError } = useTeam();
+  const { isCoordinator } = useClubMembership();
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [unauthView, setUnauthView] = useState<UnauthView>(() => resolveInitialUnauthView());
@@ -357,6 +362,7 @@ export default function App() {
                     </div>
                   )}
                   {navItem('home', 'Resumen', IconDashboard)}
+                  {isCoordinator && navItem('club-dashboard', '🏛️ Panel de Club', Building2)}
                   {navItem('calendar', 'Planificador', IconPlanner)}
                   {navItem('session-prep', 'Preparación de Sesiones', ClipboardList)}
                 </div>
@@ -421,6 +427,7 @@ export default function App() {
                   }
                 >
                   {activeView === 'home' && <HomeScreen onNavigate={setActiveView} />}
+                  {activeView === 'club-dashboard' && isCoordinator && <ClubDashboardScreen />}
                   {activeView === 'roster' && <TeamManagement />}
                   {activeView === 'fines' && <FinesManagement />}
                   {activeView === 'settings' && <SettingsScreen />}
@@ -471,6 +478,7 @@ export default function App() {
             {(
               [
                 ['home', 'Inicio', IconDashboard],
+                ...(isCoordinator ? ([['club-dashboard', 'Club', Building2]] as [AppView, string, React.FC<{ className?: string }>][]) : []),
                 ['match', 'Partido', IconMatchDay],
                 ['standings', 'Clasif.', Trophy],
                 ['calendar', 'Agenda', IconPlanner],

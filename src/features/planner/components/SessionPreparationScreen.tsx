@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Exercise, useSession } from '../../../context/SessionContext';
 import { useTeam } from '../../../context/TeamContext';
+import { useClubMembership } from '../../club/hooks/useClubMembership';
 import { db } from '../../../services/db';
 import { cacheService } from '../../../services/cacheService';
 import { isActiveRoster } from '../../squad/domain/availability';
@@ -65,8 +66,9 @@ export const SessionPreparationScreen: React.FC<SessionPreparationScreenProps> =
   onChangeDateKey,
   onBackToCalendar,
 }) => {
-  const { savedExercises, saveExercise } = useSession();
+  const { savedExercises, saveExercise, cloneExerciseToPrivate } = useSession();
   const { activeTeam, customCategories, teamSettings } = useTeam();
+  const { membership } = useClubMembership();
 
   const [seasonPlan, setSeasonPlan] = useState<Record<string, DailyPlan>>(() =>
     cacheService.get<Record<string, DailyPlan>>(
@@ -195,6 +197,16 @@ export const SessionPreparationScreen: React.FC<SessionPreparationScreenProps> =
       phases.map(p => (p.id === phaseId ? { ...p, exercises: [...p.exercises, item] } : p))
     );
   };
+
+  const privateExercises: Exercise[] = useMemo(
+    () => (savedExercises || []).filter(ex => !ex.ownerUserId || !membership.userId || ex.ownerUserId === membership.userId),
+    [savedExercises, membership.userId]
+  );
+
+  const clubExercises: Exercise[] = useMemo(
+    () => (membership.club ? (savedExercises || []).filter(ex => ex.visibility === 'club') : []),
+    [savedExercises, membership.club]
+  );
 
   const communityExercises: Exercise[] = useMemo(() => {
     const sharedByUser = (savedExercises || []).filter(ex => ex.isSharedToCommunity === true);
@@ -500,13 +512,19 @@ export const SessionPreparationScreen: React.FC<SessionPreparationScreenProps> =
           phaseIndex={idx}
           totalPhases={phases.length}
           allPhases={phases}
-          libraryExercises={savedExercises}
+          libraryExercises={privateExercises}
+          clubExercises={clubExercises}
+          clubName={membership.club?.name}
           communityExercises={communityExercises}
           categories={[...(customCategories || []), 'Calentamiento', 'Vuelta a la Calma', 'Carga Física']}
           onUpdatePhaseMeta={handleUpdatePhaseMeta}
           onMovePhaseOrder={handleMovePhaseOrder}
           onDeletePhase={handleDeletePhase}
           onAddFromLibrary={handleAddFromLibrary}
+          onCloneToPrivate={async ex => {
+            await cloneExerciseToPrivate(ex, ex.thumbnailUrl || renderTacticalThumbnail(ex));
+            showToast(`"${ex.title}" clonado en Mis Ejercicios.`);
+          }}
           onAddQuickTask={handleAddQuickTask}
           onUpdateExercise={handleUpdateExercise}
           onMoveExerciseOrder={handleMoveExerciseOrder}

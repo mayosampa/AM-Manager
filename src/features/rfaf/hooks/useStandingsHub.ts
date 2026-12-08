@@ -15,13 +15,20 @@ import {
   StandingsZoneConfig,
 } from '../services/leagueProjectionService';
 
+export interface StandingsSyncBanner {
+  tone: 'success' | 'error';
+  message: string;
+  upstreamStatus?: number | null;
+  reason?: string | null;
+}
+
 export function useStandingsHub() {
   const { activeTeam, teamSettings, updateTeamSettings } = useTeam();
   const [seasonPlan, setSeasonPlan] = useState<Record<string, any>>({});
   const [groupMatches, setGroupMatches] = useState<FedMatchDayItem[]>([]);
   const [teamMatches, setTeamMatches] = useState<MatchRecord[]>([]);
   const [syncing, setSyncing] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<StandingsSyncBanner | null>(null);
 
   const rfafLink = teamSettings?.rfafLink;
   const officialLink = teamSettings?.officialCompetitionLink;
@@ -62,7 +69,10 @@ export function useStandingsHub() {
 
   const handleSaveZones = async (nextZones: StandingsZoneConfig) => {
     await updateTeamSettings({ standingsZones: nextZones });
-    setToast('Zonas de clasificación actualizadas para este equipo.');
+    setToast({
+      tone: 'success',
+      message: 'Zonas de clasificación actualizadas para este equipo.',
+    });
   };
 
   const handleQuickRefresh = async () => {
@@ -110,11 +120,17 @@ export function useStandingsHub() {
         },
       });
       await loadCompetitionContext();
-      setToast(
-        `✅ ${res.allGroupMatches?.length || res.matches.length} partidos oficiales y clasificación de ${cleanRows.length} clubes actualizados.`,
-      );
+      setToast({
+        tone: 'success',
+        message: `${res.allGroupMatches?.length || res.matches.length} partidos oficiales y clasificación de ${cleanRows.length} clubes actualizados.`,
+      });
     } catch (err: any) {
-      setToast(`⚠️ ${err?.message || 'No se pudo actualizar en este momento.'}`);
+      setToast({
+        tone: 'error',
+        message: err?.message || 'No se pudo actualizar en este momento.',
+        upstreamStatus: typeof err?.upstreamStatus === 'number' ? err.upstreamStatus : null,
+        reason: typeof err?.reason === 'string' ? err.reason : null,
+      });
     } finally {
       setSyncing(false);
     }
@@ -134,6 +150,7 @@ export function useStandingsHub() {
     zones,
     syncing,
     toast,
+    dismissToast: () => setToast(null),
     loadCompetitionContext,
     handleSaveZones,
     handleQuickRefresh,

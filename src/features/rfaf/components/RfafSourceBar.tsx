@@ -14,6 +14,7 @@ interface RfafSourceBarProps {
   onPasteChange: (val: string) => void;
   onParsePaste: () => void;
   parseButtonLabel?: string;
+  defaultOpen?: boolean;
 }
 
 export const RfafSourceBar: React.FC<RfafSourceBarProps> = ({
@@ -29,8 +30,13 @@ export const RfafSourceBar: React.FC<RfafSourceBarProps> = ({
   onPasteChange,
   onParsePaste,
   parseButtonLabel = 'Procesar',
+  defaultOpen = false,
 }) => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+
+  React.useEffect(() => {
+    if (defaultOpen) setOpen(true);
+  }, [defaultOpen]);
 
   return (
     <div className="bg-[#0B0B0B] border border-[#1C1C1C] rounded-lg overflow-hidden">

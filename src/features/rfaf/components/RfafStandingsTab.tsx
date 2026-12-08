@@ -16,6 +16,7 @@ interface RfafStandingsTabProps {
   rfafStandingsUrl: string;
   onChangeUrl: (url: string) => void;
   onSaveStandings: (rows: FedStandingRow[]) => Promise<void>;
+  defaultOpenSourceBar?: boolean;
 }
 
 export const RfafStandingsTab: React.FC<RfafStandingsTabProps> = ({
@@ -24,6 +25,7 @@ export const RfafStandingsTab: React.FC<RfafStandingsTabProps> = ({
   rfafStandingsUrl,
   onChangeUrl,
   onSaveStandings,
+  defaultOpenSourceBar = false,
 }) => {
   const [rows, setRows] = useState<FedStandingRow[]>(() => deduplicateStandingsRows(initialStandings));
   const [pasteText, setPasteText] = useState('');
@@ -190,6 +192,7 @@ export const RfafStandingsTab: React.FC<RfafStandingsTabProps> = ({
         onPasteChange={setPasteText}
         onParsePaste={handleParseText}
         parseButtonLabel="Procesar Tabla"
+        defaultOpen={defaultOpenSourceBar}
       />
     </div>
   );
