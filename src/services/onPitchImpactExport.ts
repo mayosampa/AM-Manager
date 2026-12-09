@@ -4,7 +4,16 @@ import type {
   PlayerOnPitchImpact,
   PlayerSplitImpact,
 } from '../features/performance/domain/onPitchImpactCalculator';
-import { drawUnifiedPdfHeader, resolveShieldDataUrl } from './pdfHeaderHelper';
+import { drawPdfFooter, drawPdfHeader, preparePdfHeaderAssets } from './pdfHeaderHelper';
+import {
+  PDF_COLORS,
+  PDF_FOOTER_SPACE,
+  PDF_MARGIN_X,
+  getPrimaryTableStyles,
+  getSubtleTableStyles,
+  sanitizePdfRow,
+  sanitizePdfRows,
+} from './pdfTheme';
 import { cacheService } from './cacheService';
 import type { Team } from '../types';
 
@@ -15,7 +24,7 @@ const fmtNum = (n: number, signed = false): string => {
 };
 
 const fmtNullable = (n: number | null, signed = false): string =>
-  n === null || !Number.isFinite(n) ? '—' : fmtNum(n, signed);
+  n === null || !Number.isFinite(n) ? '-' : fmtNum(n, signed);
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -122,124 +131,137 @@ export async function exportOnPitchImpactPdf(params: {
   teamShield?: string;
   pairMinMinutes?: number;
 }): Promise<void> {
-  const { default: jsPDF } = await import('jspdf');
-  const autoTableModule = await import('jspdf-autotable');
+  const [{ default: jsPDF }, autoTableModule] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const autoTable = (autoTableModule as any).default || autoTableModule;
 
   const { report, filters, teamName, teamShield, pairMinMinutes = 90 } = params;
   const doc = new jsPDF({ orientation: 'landscape' });
 
   const resolvedTeamName = teamName || cacheService.get<Team[]>('teams', [])[0]?.name || 'Plantilla Oficial';
-  const resolvedShield = await resolveShieldDataUrl(teamShield, resolvedTeamName);
+  const assets = await preparePdfHeaderAssets(teamShield, resolvedTeamName);
 
-  let y = drawUnifiedPdfHeader(doc, {
+  const startY = drawPdfHeader(doc, {
     teamName: resolvedTeamName,
-    teamShield: resolvedShield,
+    teamShield: assets.teamShield,
+    amLogoDataUrl: assets.amLogoDataUrl,
     reportTitle: "IMPACTO EN EL CAMPO (/ 90')",
     subtitle: formatFiltersLabel(filters, report),
   });
 
-  y += 6;
-
-  // Destacados automáticos
   const { differentialFactor, defensiveRock, bestSuperSub } = report.highlights;
-  const highlightsData = [
+  const highlightsData = sanitizePdfRows([
     [
       'Factor Diferencial (On/Off)',
       differentialFactor ? `#${differentialFactor.number} ${differentialFactor.name}` : 'Sin muestra suficiente',
-      differentialFactor ? `On/Off ${fmtNullable(differentialFactor.all.onOffBalancePer90, true)} · ${Math.round(differentialFactor.all.minutes)}'` : '—',
+      differentialFactor ? `On/Off ${fmtNullable(differentialFactor.all.onOffBalancePer90, true)} · ${Math.round(differentialFactor.all.minutes)}'` : '-',
     ],
     [
       'Seguro Defensivo (Menor GC/90)',
       defensiveRock ? `#${defensiveRock.number} ${defensiveRock.name}` : 'Sin muestra suficiente',
-      defensiveRock ? `GC/90' ${fmtNum(defensiveRock.all.gcPer90)} · ${Math.round(defensiveRock.all.minutes)}'` : '—',
+      defensiveRock ? `GC/90' ${fmtNum(defensiveRock.all.gcPer90)} · ${Math.round(defensiveRock.all.minutes)}'` : '-',
     ],
     [
-      'Mejor Revulsivo (Suplente >=45\')',
+      "Mejor Revulsivo (Suplente >= 45')",
       bestSuperSub ? `#${bestSuperSub.number} ${bestSuperSub.name}` : 'Sin muestra suficiente',
-      bestSuperSub ? `Bal/90' ${fmtNum(bestSuperSub.sub.balancePer90, true)} · Δpts/90' ${fmtNum(bestSuperSub.sub.deltaPointsPer90, true)}` : '—',
+      bestSuperSub ? `Bal/90' ${fmtNum(bestSuperSub.sub.balancePer90, true)} · Var. pts/90' ${fmtNum(bestSuperSub.sub.deltaPointsPer90, true)}` : '-',
     ],
-  ];
-
-  autoTable(doc, {
-    startY: y,
-    head: [['Destacado Automático', 'Jugador', 'Métrica Clave']],
-    body: highlightsData,
-    theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 2.2 },
-    headStyles: { fillColor: [5, 150, 105], textColor: 255, fontSize: 8 },
-  });
-
-  const afterHighlightsY = ((doc as any).lastAutoTable?.finalY || y + 24) + 6;
-
-  // Tabla general / 90'
-  const generalRows = report.players
-    .filter(p => p.all.minutes > 0)
-    .map(p => [
-      p.number || '-',
-      p.name,
-      p.position,
-      `${Math.round(p.all.minutes)}'`,
-      p.all.gf,
-      p.all.gc,
-      fmtNum(p.all.gfPer90),
-      fmtNum(p.all.gcPer90),
-      fmtNum(p.all.balancePer90, true),
-      fmtNullable(p.all.onOffBalancePer90, true),
-      p.all.deltaPoints > 0 ? `+${p.all.deltaPoints}` : String(p.all.deltaPoints),
-      fmtNum(p.all.deltaPointsPer90, true),
-      fmtNum(p.all.gaPer90),
-    ]);
-
-  generalRows.push([
-    '—',
-    'MEDIA DEL EQUIPO',
-    'TOTAL',
-    `${Math.round(report.totalTeamMinutes)}'`,
-    report.totalTeamGF,
-    report.totalTeamGC,
-    fmtNum(report.teamAvgGfPer90),
-    fmtNum(report.teamAvgGcPer90),
-    fmtNum(report.teamAvgBalancePer90, true),
-    '—',
-    '—',
-    fmtNum(report.teamAvgDeltaPointsPer90, true),
-    '—',
   ]);
 
   autoTable(doc, {
-    startY: afterHighlightsY,
-    head: [['#', 'Jugador', 'Pos.', 'Min', 'GF', 'GC', "GF/90'", "GC/90'", "Bal/90'", 'On/Off', 'Δ pts', "Δpts/90'", "G+A/90'"]],
-    body: generalRows,
-    theme: 'grid',
-    styles: { fontSize: 7.5, cellPadding: 2 },
-    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.5 },
+    startY,
+    margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, bottom: PDF_FOOTER_SPACE },
+    head: [sanitizePdfRow(['Destacado Automático', 'Jugador', 'Métrica Clave'])],
+    body: highlightsData,
+    ...getSubtleTableStyles({ fontSize: 8, cellPadding: 2.4 }),
   });
 
-  // Top Parejas / Sociedades
+  const afterHighlightsY = ((doc as any).lastAutoTable?.finalY || startY + 24) + 6;
+
+  const generalRows = sanitizePdfRows([
+    ...report.players
+      .filter(p => p.all.minutes > 0)
+      .map(p => [
+        p.number || '-',
+        p.name,
+        p.position,
+        `${Math.round(p.all.minutes)}'`,
+        p.all.gf,
+        p.all.gc,
+        fmtNum(p.all.gfPer90),
+        fmtNum(p.all.gcPer90),
+        fmtNum(p.all.balancePer90, true),
+        fmtNullable(p.all.onOffBalancePer90, true),
+        p.all.deltaPoints > 0 ? `+${p.all.deltaPoints}` : String(p.all.deltaPoints),
+        fmtNum(p.all.deltaPointsPer90, true),
+        fmtNum(p.all.gaPer90),
+      ]),
+    [
+      '-',
+      'MEDIA DEL EQUIPO',
+      'TOTAL',
+      `${Math.round(report.totalTeamMinutes)}'`,
+      report.totalTeamGF,
+      report.totalTeamGC,
+      fmtNum(report.teamAvgGfPer90),
+      fmtNum(report.teamAvgGcPer90),
+      fmtNum(report.teamAvgBalancePer90, true),
+      '-',
+      '-',
+      fmtNum(report.teamAvgDeltaPointsPer90, true),
+      '-',
+    ],
+  ]);
+
+  const teamAvgRowIdx = generalRows.length - 1;
+  autoTable(doc, {
+    startY: afterHighlightsY,
+    margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, bottom: PDF_FOOTER_SPACE },
+    head: [sanitizePdfRow(['#', 'Jugador', 'Pos.', 'Min', 'GF', 'GC', "GF/90'", "GC/90'", "Bal/90'", 'On/Off', 'Var. pts', "Var. pts/90'", "G+A/90'"])],
+    body: generalRows,
+    ...getPrimaryTableStyles({ fontSize: 7.5, cellPadding: 2.2 }),
+    didParseCell: (data: any) => {
+      if (data.section === 'body' && data.row.index === teamAvgRowIdx) {
+        data.cell.styles.fillColor = PDF_COLORS.SLATE_100;
+        data.cell.styles.textColor = PDF_COLORS.SLATE_900;
+        data.cell.styles.fontStyle = 'bold';
+      } else if (data.section === 'body' && (data.column.index === 8 || data.column.index === 9)) {
+        const val = parseFloat(String(data.cell.raw || ''));
+        if (Number.isFinite(val)) {
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.textColor = val > 0 ? PDF_COLORS.SUCCESS : val < 0 ? PDF_COLORS.DANGER : PDF_COLORS.SLATE_700;
+        }
+      }
+    },
+  });
+
   const topPairs = report.pairs.filter(pair => pair.sharedMinutes >= pairMinMinutes).slice(0, 10);
   if (topPairs.length > 0) {
-    const pairsStartY = ((doc as any).lastAutoTable?.finalY || 140) + 8;
+    const pairsStartY = ((doc as any).lastAutoTable?.finalY || 140) + 7;
     autoTable(doc, {
       startY: pairsStartY > 165 ? undefined : pairsStartY,
-      head: [['Top Sociedades / Parejas', 'Línea', 'Min. juntos', 'GF', 'GC', "GF/90'", "GC/90'", "Bal/90'", "Δpts/90'"]],
-      body: topPairs.map(pair => [
-        `#${pair.playerANumber} ${pair.playerAName} + #${pair.playerBNumber} ${pair.playerBName}`,
-        pair.lineCategory.toUpperCase(),
-        `${Math.round(pair.sharedMinutes)}'`,
-        pair.gf,
-        pair.gc,
-        fmtNum(pair.gfPer90),
-        fmtNum(pair.gcPer90),
-        fmtNum(pair.balancePer90, true),
-        fmtNum(pair.deltaPointsPer90, true),
-      ]),
-      theme: 'grid',
-      styles: { fontSize: 7.5, cellPadding: 2 },
-      headStyles: { fillColor: [5, 150, 105], textColor: 255, fontSize: 7.5 },
+      margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, bottom: PDF_FOOTER_SPACE },
+      head: [sanitizePdfRow(['Top Sociedades / Parejas', 'Línea', 'Min. juntos', 'GF', 'GC', "GF/90'", "GC/90'", "Bal/90'", "Var. pts/90'"])],
+      body: sanitizePdfRows(
+        topPairs.map(pair => [
+          `#${pair.playerANumber} ${pair.playerAName} + #${pair.playerBNumber} ${pair.playerBName}`,
+          pair.lineCategory.toUpperCase(),
+          `${Math.round(pair.sharedMinutes)}'`,
+          pair.gf,
+          pair.gc,
+          fmtNum(pair.gfPer90),
+          fmtNum(pair.gcPer90),
+          fmtNum(pair.balancePer90, true),
+          fmtNum(pair.deltaPointsPer90, true),
+        ])
+      ),
+      ...getSubtleTableStyles({ fontSize: 7.5, cellPadding: 2.2 }),
     });
   }
 
+  drawPdfFooter(doc, resolvedTeamName);
   const slug = resolvedTeamName.replace(/[^a-zA-Z0-9_-]+/g, '_');
   doc.save(`${slug}_Impacto_En_Campo_90.pdf`);
 }

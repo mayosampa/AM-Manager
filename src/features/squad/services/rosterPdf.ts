@@ -4,19 +4,29 @@ import type { CrestImage } from '../../../shared/services/crestImage';
 import { getAvailabilityInfo, isActiveRoster } from '../domain/availability';
 import { LINE_GROUPS, getPlayerLine } from '../domain/positions';
 import { formatAge, formatBirthDateEsp, isValidBirthDate, NO_DATA } from '../domain/age';
-import { drawUnifiedPdfHeader } from '../../../services/pdfHeaderHelper';
+import {
+  drawPdfFooter,
+  drawPdfHeader,
+  preparePdfHeaderAssets,
+  sanitizePdfText,
+} from '../../../services/pdfHeaderHelper';
+import {
+  PDF_COLORS,
+  PDF_FOOTER_SPACE,
+  PDF_MARGIN_X,
+  sanitizePdfRow,
+  sanitizePdfRows,
+} from '../../../services/pdfTheme';
 
 export interface RosterPdfInput {
   teamName: string;
-  /** Escudo ya resuelto (PNG base64) o null para pintar la inicial del equipo. */
+  /** Escudo ya resuelto (PNG base64) o null para omitir escudo. */
   crest: CrestImage | null;
+  amLogoDataUrl?: string | null;
   players: Player[];
 }
 
-const MARGIN_X = 14;
-const FOOTER_SPACE = 18;
-const TOP_MARGIN = 20;
-const CREST_BOX_MM = 24;
+const TOP_MARGIN = 18;
 const OTHER_GROUP_LABEL = 'Otros / Sin línea';
 
 const hexToRgb = (hex: string): [number, number, number] => {
@@ -26,11 +36,6 @@ const hexToRgb = (hex: string): [number, number, number] => {
     parseInt(clean.slice(2, 4), 16),
     parseInt(clean.slice(4, 6), 16),
   ];
-};
-
-const formatToday = (): string => {
-  const d = new Date();
-  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 };
 
 /** Dorsal ascendente; el dorsal 0 es válido y los jugadores sin dorsal van al final. */
@@ -45,28 +50,13 @@ const formatBirthCell = (birthDate?: string): string =>
 
 function drawHeader(doc: jsPDF, input: RosterPdfInput): number {
   const activeCount = input.players.filter(Boolean).filter(isActiveRoster).length;
-  const headerBottomY = drawUnifiedPdfHeader(doc, {
+  return drawPdfHeader(doc, {
     teamName: input.teamName || 'CLUB DEPORTIVO',
     teamShield: input.crest?.dataUrl,
+    amLogoDataUrl: input.amLogoDataUrl,
     reportTitle: 'PLANTILLA OFICIAL DE TEMPORADA',
     subtitle: `Jugadores en plantilla activa: ${activeCount}`,
-    dateStr: `Generado el ${formatToday()}`,
   });
-  return headerBottomY + 8;
-}
-
-function drawFooters(doc: jsPDF): void {
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const total = doc.getNumberOfPages();
-  for (let page = 1; page <= total; page++) {
-    doc.setPage(page);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(156, 163, 175);
-    doc.text('Documento generado por AM-Manager', MARGIN_X, pageHeight - 8);
-    doc.text(`Página ${page} de ${total}`, pageWidth - MARGIN_X, pageHeight - 8, { align: 'right' });
-  }
 }
 
 /** Construye el PDF de la plantilla (solo jugadores activos, todas las líneas, saltos de página por fila). */
@@ -76,7 +66,6 @@ export function buildRosterPdf(input: RosterPdfInput, jsPDFClass?: any, autoTabl
 
   const activePlayers = input.players.filter(Boolean).filter(isActiveRoster);
 
-  // Agrupación: las 4 líneas + "Otros" para quien no tenga línea válida (nadie se omite).
   const groups: { title: string; players: Player[] }[] = LINE_GROUPS.map(line => ({
     title: line,
     players: activePlayers.filter(p => getPlayerLine(p) === line),
@@ -90,8 +79,7 @@ export function buildRosterPdf(input: RosterPdfInput, jsPDFClass?: any, autoTabl
     const sorted = [...group.players].sort(compareByNumber);
     const infos = sorted.map(getAvailabilityInfo);
 
-    // Evita un título de grupo huérfano al final de la página.
-    if (y + 40 > pageHeight - FOOTER_SPACE) {
+    if (y + 40 > pageHeight - PDF_FOOTER_SPACE) {
       doc.addPage();
       y = TOP_MARGIN;
     }
@@ -99,23 +87,56 @@ export function buildRosterPdf(input: RosterPdfInput, jsPDFClass?: any, autoTabl
     const runAutoTable = autoTableFn || (doc as any).autoTable;
     runAutoTable(doc, {
       startY: y,
-      margin: { left: MARGIN_X, right: MARGIN_X, top: TOP_MARGIN, bottom: FOOTER_SPACE },
+      margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, top: TOP_MARGIN, bottom: PDF_FOOTER_SPACE },
       theme: 'grid',
       showHead: 'everyPage',
       rowPageBreak: 'avoid',
-      styles: { font: 'helvetica', fontSize: 10, cellPadding: 2.5, lineColor: [229, 231, 235], lineWidth: 0.2, textColor: [17, 24, 39], valign: 'middle' },
-      headStyles: { fillColor: [249, 250, 251], textColor: [55, 65, 81], fontStyle: 'bold' },
+      styles: {
+        font: 'helvetica',
+        fontSize: 9.5,
+        cellPadding: 2.5,
+        lineColor: PDF_COLORS.SLATE_200,
+        lineWidth: 0.2,
+        textColor: PDF_COLORS.SLATE_900,
+        valign: 'middle',
+      },
+      bodyStyles: {
+        fillColor: PDF_COLORS.WHITE,
+        textColor: PDF_COLORS.SLATE_900,
+      },
+      alternateRowStyles: {
+        fillColor: PDF_COLORS.SLATE_50,
+        textColor: PDF_COLORS.SLATE_900,
+      },
+      headStyles: {
+        fillColor: PDF_COLORS.SLATE_100,
+        textColor: PDF_COLORS.SLATE_700,
+        fontStyle: 'bold',
+      },
       head: [
-        [{ content: `${group.title.toUpperCase()} (${sorted.length})`, colSpan: 5, styles: { halign: 'left', fillColor: [17, 24, 39], textColor: [255, 255, 255], fontSize: 11 } }],
-        ['Dorsal', 'Nombre', 'Posición', 'Edad / Fecha nac.', 'Estado'],
+        [
+          {
+            content: sanitizePdfText(`${group.title.toUpperCase()} (${sorted.length})`),
+            colSpan: 5,
+            styles: {
+              halign: 'left',
+              fillColor: PDF_COLORS.BRAND_EMERALD,
+              textColor: PDF_COLORS.WHITE,
+              fontSize: 10,
+            },
+          },
+        ],
+        sanitizePdfRow(['Dorsal', 'Nombre', 'Posición', 'Edad / Fecha nac.', 'Estado']),
       ],
-      body: sorted.map((p, i) => [
-        Number.isFinite(p.number) ? String(p.number) : NO_DATA,
-        p.name || NO_DATA,
-        p.position || NO_DATA,
-        formatBirthCell(p.birthDate),
-        infos[i].label,
-      ]),
+      body: sanitizePdfRows(
+        sorted.map((p, i) => [
+          Number.isFinite(p.number) ? String(p.number) : NO_DATA,
+          p.name || NO_DATA,
+          p.position || NO_DATA,
+          formatBirthCell(p.birthDate),
+          infos[i].label,
+        ])
+      ),
       columnStyles: {
         0: { halign: 'center', fontStyle: 'bold', cellWidth: 20 },
         1: { halign: 'left', fontStyle: 'bold' },
@@ -123,7 +144,7 @@ export function buildRosterPdf(input: RosterPdfInput, jsPDFClass?: any, autoTabl
         3: { halign: 'center', cellWidth: 40 },
         4: { halign: 'center', cellWidth: 34 },
       },
-      didParseCell: data => {
+      didParseCell: (data: any) => {
         if (data.section === 'head' && data.row.index === 1) {
           data.cell.styles.halign = data.column.index === 1 ? 'left' : 'center';
         }
@@ -144,7 +165,7 @@ export function buildRosterPdf(input: RosterPdfInput, jsPDFClass?: any, autoTabl
           }
         }
       },
-      didDrawCell: data => {
+      didDrawCell: (data: any) => {
         if (data.section === 'body' && data.column.index === 1) {
           const p = sorted[data.row.index];
           const photo = p?.photoUrl || p?.avatar;
@@ -164,27 +185,38 @@ export function buildRosterPdf(input: RosterPdfInput, jsPDFClass?: any, autoTabl
     });
 
     const lastTable = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable;
-    y = (lastTable?.finalY ?? y) + 8;
+    y = (lastTable?.finalY ?? y) + 7;
   }
 
   if (activePlayers.length === 0) {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(11);
-    doc.setTextColor(107, 114, 128);
-    doc.text('No hay jugadores activos en la plantilla.', MARGIN_X, y);
+    doc.setTextColor(...PDF_COLORS.SLATE_500);
+    doc.text('No hay jugadores activos en la plantilla.', PDF_MARGIN_X, y);
   }
 
-  drawFooters(doc);
+  drawPdfFooter(doc, input.teamName);
   return doc;
 }
 
 /** Genera y descarga el PDF de plantilla. */
 export async function downloadRosterPdf(input: RosterPdfInput): Promise<void> {
-  const { default: jsPDF } = await import('jspdf');
-  const autoTableModule = await import('jspdf-autotable');
+  const [{ default: jsPDF }, autoTableModule, assets] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+    preparePdfHeaderAssets(input.crest?.dataUrl, input.teamName),
+  ]);
   const autoTable = (autoTableModule as any).default || autoTableModule;
 
-  const doc = buildRosterPdf(input, jsPDF, autoTable);
+  const doc = buildRosterPdf(
+    {
+      ...input,
+      crest: input.crest || (assets.teamShield ? { dataUrl: assets.teamShield, width: 256, height: 256 } : null),
+      amLogoDataUrl: assets.amLogoDataUrl,
+    },
+    jsPDF,
+    autoTable
+  );
   const safeName = (input.teamName || 'Equipo').replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'Equipo';
   doc.save(`Plantilla_${safeName}.pdf`);
 }

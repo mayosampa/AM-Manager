@@ -8,7 +8,14 @@
 
 import { BoardToken, SavedScene, Team } from '../../../types';
 import { ExerciseDTO } from '../../../infrastructure/database/db';
-import { drawUnifiedPdfHeader, resolveShieldDataUrl } from '../../../services/pdfHeaderHelper';
+import {
+  drawPdfContinuationHeader,
+  drawPdfFooter,
+  drawPdfHeader,
+  preparePdfHeaderAssets,
+  sanitizePdfText,
+} from '../../../services/pdfHeaderHelper';
+import { PDF_COLORS, PDF_FOOTER_SPACE } from '../../../services/pdfTheme';
 import { cacheService } from '../../../services/cacheService';
 import { renderTacticalThumbnail } from '../../../services/tacticalThumbnail';
 import { resolveExercisePitchType } from '../utils/pitchGeometry';
@@ -96,10 +103,9 @@ export async function exportBoardToPDF(
   img.src = dataUrl;
   await new Promise<void>((res) => { img.onload = () => res(); });
 
-  // A4 landscape in mm
   const PAGE_W = 297;
   const PAGE_H = 210;
-  const MARGIN = 8;
+  const MARGIN = 12;
 
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
 
@@ -109,33 +115,25 @@ export async function exportBoardToPDF(
     modality ? `Modalidad: ${modality}` : '',
   ].filter(Boolean);
 
-  const dateStr = new Date().toLocaleDateString('es-ES', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
-
   const cachedTeamName = cacheService.get<Team[]>('teams', [])[0]?.name || 'Equipo';
-  const teamShield = await resolveShieldDataUrl(undefined, cachedTeamName);
+  const assets = await preparePdfHeaderAssets(undefined, cachedTeamName);
 
-  const HEADER_H = drawUnifiedPdfHeader(pdf, {
+  const contentTop = drawPdfHeader(pdf, {
     teamName: cachedTeamName,
-    teamShield,
-    reportTitle: `HOJA DE SESIÓN Y PIZARRA · ${title}`,
-    subtitle: metaParts.length > 0 ? metaParts.join('   |   ') : 'Ficha Técnica de Ejercicio Táctico',
-    dateStr,
+    teamShield: assets.teamShield,
+    amLogoDataUrl: assets.amLogoDataUrl,
+    reportTitle: `FICHA DE EJERCICIO · ${title}`,
+    subtitle: metaParts.length > 0 ? metaParts.join(' · ') : 'Ficha Técnica de Ejercicio Táctico',
     heightMm: 26,
   });
 
-  const contentTop = HEADER_H + 5;
-  const contentH = PAGE_H - contentTop - MARGIN;
+  const contentH = PAGE_H - contentTop - PDF_FOOTER_SPACE;
   const imgAspect = img.width / img.height;
 
   if (notes) {
-    // ── Two-Column Layout: Pitch + Material on Left, Exercise Explanation Notes on Right ──
     const GAP = 6;
     const NOTES_W = 92;
-    const LEFT_W = PAGE_W - MARGIN * 2 - NOTES_W - GAP; // 183 mm
+    const LEFT_W = PAGE_W - MARGIN * 2 - NOTES_W - GAP;
     const MATERIAL_BOX_H = materialSummary ? 14 : 0;
     const PITCH_MAX_H = contentH - (MATERIAL_BOX_H > 0 ? MATERIAL_BOX_H + 4 : 0);
 
@@ -151,53 +149,51 @@ export async function exportBoardToPDF(
     const pitchX = MARGIN + (LEFT_W - drawW) / 2;
     const pitchY = contentTop + (PITCH_MAX_H - drawH) / 2;
 
-    // Subtle border around pitch
-    pdf.setDrawColor(210, 214, 220);
+    pdf.setDrawColor(...PDF_COLORS.SLATE_200);
     pdf.setLineWidth(0.4);
     pdf.roundedRect(pitchX - 0.8, pitchY - 0.8, drawW + 1.6, drawH + 1.6, 2, 2, 'S');
     pdf.addImage(dataUrl, 'PNG', pitchX, pitchY, drawW, drawH);
 
-    // Material summary strip below pitch
     if (materialSummary) {
       const matY = contentTop + PITCH_MAX_H + 4;
-      pdf.setFillColor(244, 245, 247);
-      pdf.setDrawColor(220, 222, 228);
+      pdf.setFillColor(...PDF_COLORS.SLATE_50);
+      pdf.setDrawColor(...PDF_COLORS.SLATE_200);
       pdf.roundedRect(MARGIN, matY, LEFT_W, MATERIAL_BOX_H, 2, 2, 'FD');
 
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(7.5);
-      pdf.setTextColor(239, 68, 68);
+      pdf.setTextColor(...PDF_COLORS.BRAND_EMERALD);
       pdf.text('MATERIAL Y JUGADORES EN PIZARRA:', MARGIN + 4, matY + 5.2);
 
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(8);
-      pdf.setTextColor(45, 45, 52);
-      const matLines = pdf.splitTextToSize(materialSummary, LEFT_W - 8);
+      pdf.setTextColor(...PDF_COLORS.SLATE_700);
+      const matLines = pdf.splitTextToSize(sanitizePdfText(materialSummary), LEFT_W - 8);
       pdf.text(matLines.slice(0, 2), MARGIN + 4, matY + 10.2);
     }
 
-    // ── Right Column: Exercise Explanation & Notes Card ──
     const notesX = MARGIN + LEFT_W + GAP;
     const notesY = contentTop;
     const notesCardH = contentH;
 
     const drawNotesCardShell = (topY: number, boxH: number, isContinuation = false) => {
-      pdf.setFillColor(248, 249, 251);
-      pdf.setDrawColor(215, 218, 225);
+      pdf.setFillColor(...PDF_COLORS.WHITE);
+      pdf.setDrawColor(...PDF_COLORS.SLATE_200);
       pdf.setLineWidth(0.4);
       pdf.roundedRect(notesX, topY, NOTES_W, boxH, 2.5, 2.5, 'FD');
 
-      // Card Header
-      pdf.setFillColor(28, 28, 33);
+      pdf.setFillColor(...PDF_COLORS.SLATE_100);
       pdf.roundedRect(notesX, topY, NOTES_W, 10, 2.5, 2.5, 'F');
       pdf.rect(notesX, topY + 5, NOTES_W, 5, 'F');
+      pdf.setDrawColor(...PDF_COLORS.SLATE_200);
+      pdf.line(notesX, topY + 10, notesX + NOTES_W, topY + 10);
 
-      pdf.setFillColor(255, 75, 75);
+      pdf.setFillColor(...PDF_COLORS.BRAND_EMERALD);
       pdf.circle(notesX + 5, topY + 5, 1.4, 'F');
 
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(8.5);
-      pdf.setTextColor(255, 255, 255);
+      pdf.setTextColor(...PDF_COLORS.SLATE_900);
       pdf.text(
         isContinuation ? 'EXPLICACIÓN Y NOTAS (CONT.)' : 'EXPLICACIÓN Y NOTAS DEL EJERCICIO',
         notesX + 9,
@@ -208,36 +204,28 @@ export async function exportBoardToPDF(
     drawNotesCardShell(notesY, notesCardH, false);
 
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9.2);
-    pdf.setTextColor(35, 35, 42);
+    pdf.setFontSize(9);
+    pdf.setTextColor(...PDF_COLORS.SLATE_700);
 
     const textPadX = 4.5;
-    const lineHeight = 4.6;
-    const wrappedLines: string[] = pdf.splitTextToSize(notes, NOTES_W - textPadX * 2);
+    const lineHeight = 4.5;
+    const wrappedLines: string[] = pdf.splitTextToSize(sanitizePdfText(notes), NOTES_W - textPadX * 2);
 
-    let cursorY = notesY + 16;
+    let cursorY = notesY + 15.5;
     const maxBottomY = notesY + notesCardH - 5;
 
     for (let i = 0; i < wrappedLines.length; i++) {
       if (cursorY + lineHeight > maxBottomY) {
-        // Add overflow page if notes are extra long
         pdf.addPage('a4', 'landscape');
-        pdf.setFillColor(18, 18, 21);
-        pdf.rect(0, 0, PAGE_W, 16, 'F');
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(11);
-        pdf.setTextColor(255, 255, 255);
-        pdf.text(`${title} — Notas del Ejercicio (Continuación)`, MARGIN, 10.5);
-
-        const fullBoxY = 22;
-        const fullBoxH = PAGE_H - fullBoxY - MARGIN;
-        pdf.setFillColor(248, 249, 251);
-        pdf.setDrawColor(215, 218, 225);
+        const fullBoxY = drawPdfContinuationHeader(pdf, `${title} - Notas del Ejercicio`, cachedTeamName);
+        const fullBoxH = PAGE_H - fullBoxY - PDF_FOOTER_SPACE;
+        pdf.setFillColor(...PDF_COLORS.SLATE_50);
+        pdf.setDrawColor(...PDF_COLORS.SLATE_200);
         pdf.roundedRect(MARGIN, fullBoxY, PAGE_W - MARGIN * 2, fullBoxH, 2.5, 2.5, 'FD');
 
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(9.5);
-        pdf.setTextColor(35, 35, 42);
+        pdf.setTextColor(...PDF_COLORS.SLATE_700);
 
         const remainingText = wrappedLines.slice(i).join(' ');
         const wideLines = pdf.splitTextToSize(remainingText, PAGE_W - MARGIN * 2 - 12);
@@ -246,19 +234,17 @@ export async function exportBoardToPDF(
       }
 
       const line = wrappedLines[i];
-      // Highlight section headers (e.g. "OBJETIVO:", "REGLAS:", "VARIANTES:") in bold
       if (/^(•|-|\*)?\s*[A-ZÁÉÍÓÚÑ0-9\s/]{3,28}:/.test(line.trim())) {
         pdf.setFont('helvetica', 'bold');
-        pdf.setTextColor(20, 20, 25);
+        pdf.setTextColor(...PDF_COLORS.SLATE_900);
       } else {
         pdf.setFont('helvetica', 'normal');
-        pdf.setTextColor(45, 45, 52);
+        pdf.setTextColor(...PDF_COLORS.SLATE_700);
       }
       pdf.text(line, notesX + textPadX, cursorY);
       cursorY += lineHeight;
     }
   } else {
-    // ── Full-Width Pitch Layout (No Notes) ──
     const availW = PAGE_W - MARGIN * 2;
     const matH = materialSummary ? 11 : 0;
     const availH = contentH - (matH > 0 ? matH + 3 : 0);
@@ -279,16 +265,17 @@ export async function exportBoardToPDF(
 
     if (materialSummary) {
       const matY = contentTop + availH + 3;
-      pdf.setFillColor(244, 245, 247);
-      pdf.setDrawColor(220, 222, 228);
+      pdf.setFillColor(...PDF_COLORS.SLATE_50);
+      pdf.setDrawColor(...PDF_COLORS.SLATE_200);
       pdf.roundedRect(MARGIN, matY, availW, matH, 2, 2, 'FD');
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(8);
-      pdf.setTextColor(60, 60, 68);
-      pdf.text(`Material y Jugadores:  ${materialSummary}`, MARGIN + 4, matY + 7);
+      pdf.setTextColor(...PDF_COLORS.SLATE_700);
+      pdf.text(sanitizePdfText(`Material y Jugadores: ${materialSummary}`), MARGIN + 4, matY + 7);
     }
   }
 
+  drawPdfFooter(pdf, cachedTeamName);
   const safeSlug = title
     .toLowerCase()
     .replace(/[^a-z0-9áéíóúñ]+/gi, '-')
@@ -344,7 +331,7 @@ export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> 
 
   const PAGE_W = 297;
   const PAGE_H = 210;
-  const MARGIN = 8;
+  const MARGIN = 12;
 
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const metaParts = [
@@ -354,26 +341,19 @@ export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> 
     exercise.authorName ? `Autor: ${exercise.authorName}` : '',
   ].filter(Boolean);
 
-  const dateStr = new Date().toLocaleDateString('es-ES', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
-
   const cachedTeamName = cacheService.get<Team[]>('teams', [])[0]?.name || 'AM Manager';
-  const teamShield = await resolveShieldDataUrl(undefined, cachedTeamName);
+  const assets = await preparePdfHeaderAssets(undefined, cachedTeamName);
 
-  const HEADER_H = drawUnifiedPdfHeader(pdf, {
+  const contentTop = drawPdfHeader(pdf, {
     teamName: cachedTeamName,
-    teamShield,
-    reportTitle: `FICHA DE TAREA TÁCTICA · ${title}`,
-    subtitle: metaParts.join('   |   '),
-    dateStr,
+    teamShield: assets.teamShield,
+    amLogoDataUrl: assets.amLogoDataUrl,
+    reportTitle: `FICHA DE EJERCICIO · ${title}`,
+    subtitle: metaParts.join(' · '),
     heightMm: 26,
   });
 
-  const contentTop = HEADER_H + 5;
-  const contentH = PAGE_H - contentTop - MARGIN;
+  const contentH = PAGE_H - contentTop - PDF_FOOTER_SPACE;
   const imgAspect = renderW / renderH;
 
   if (notesText) {
@@ -393,26 +373,26 @@ export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> 
     const pitchX = MARGIN + (LEFT_W - drawW) / 2;
     const pitchY = contentTop + (PITCH_MAX_H - drawH) / 2;
 
-    pdf.setDrawColor(210, 214, 220);
+    pdf.setDrawColor(...PDF_COLORS.SLATE_200);
     pdf.setLineWidth(0.4);
     pdf.roundedRect(pitchX - 0.8, pitchY - 0.8, drawW + 1.6, drawH + 1.6, 2, 2, 'S');
     pdf.addImage(dataUrl, 'PNG', pitchX, pitchY, drawW, drawH);
 
     if (materialSummary) {
       const matY = contentTop + PITCH_MAX_H + 4;
-      pdf.setFillColor(244, 245, 247);
-      pdf.setDrawColor(220, 222, 228);
+      pdf.setFillColor(...PDF_COLORS.SLATE_50);
+      pdf.setDrawColor(...PDF_COLORS.SLATE_200);
       pdf.roundedRect(MARGIN, matY, LEFT_W, MATERIAL_BOX_H, 2, 2, 'FD');
 
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(7.5);
-      pdf.setTextColor(5, 150, 105);
+      pdf.setTextColor(...PDF_COLORS.BRAND_EMERALD);
       pdf.text('MATERIAL Y ELEMENTOS EN PIZARRA:', MARGIN + 4, matY + 5.2);
 
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(8);
-      pdf.setTextColor(45, 45, 52);
-      const matLines = pdf.splitTextToSize(materialSummary, LEFT_W - 8);
+      pdf.setTextColor(...PDF_COLORS.SLATE_700);
+      const matLines = pdf.splitTextToSize(sanitizePdfText(materialSummary), LEFT_W - 8);
       pdf.text(matLines.slice(0, 2), MARGIN + 4, matY + 10.2);
     }
 
@@ -420,29 +400,31 @@ export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> 
     const notesY = contentTop;
     const notesCardH = contentH;
 
-    pdf.setFillColor(248, 250, 252);
-    pdf.setDrawColor(215, 218, 225);
+    pdf.setFillColor(...PDF_COLORS.WHITE);
+    pdf.setDrawColor(...PDF_COLORS.SLATE_200);
     pdf.setLineWidth(0.4);
     pdf.roundedRect(notesX, notesY, NOTES_W, notesCardH, 2.5, 2.5, 'FD');
 
-    pdf.setFillColor(15, 23, 42);
+    pdf.setFillColor(...PDF_COLORS.SLATE_100);
     pdf.roundedRect(notesX, notesY, NOTES_W, 10, 2.5, 2.5, 'F');
     pdf.rect(notesX, notesY + 5, NOTES_W, 5, 'F');
-    pdf.setFillColor(5, 150, 105);
+    pdf.setDrawColor(...PDF_COLORS.SLATE_200);
+    pdf.line(notesX, notesY + 10, notesX + NOTES_W, notesY + 10);
+    pdf.setFillColor(...PDF_COLORS.BRAND_EMERALD);
     pdf.circle(notesX + 5, notesY + 5, 1.4, 'F');
 
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8.5);
-    pdf.setTextColor(255, 255, 255);
+    pdf.setTextColor(...PDF_COLORS.SLATE_900);
     pdf.text('DESCRIPCIÓN Y CONSIGNAS', notesX + 9, notesY + 6.2);
 
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8.8);
-    pdf.setTextColor(35, 35, 42);
+    pdf.setTextColor(...PDF_COLORS.SLATE_700);
 
     const textPadX = 4.5;
     const lineHeight = 4.3;
-    const wrappedLines: string[] = pdf.splitTextToSize(notesText, NOTES_W - textPadX * 2);
+    const wrappedLines: string[] = pdf.splitTextToSize(sanitizePdfText(notesText), NOTES_W - textPadX * 2);
     let cursorY = notesY + 15.5;
     const maxBottomY = notesY + notesCardH - 4.5;
 
@@ -451,10 +433,10 @@ export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> 
       const line = wrappedLines[i];
       if (/^(•|-|\*)?\s*[A-ZÁÉÍÓÚÑ0-9\s/]{3,28}:/.test(line.trim())) {
         pdf.setFont('helvetica', 'bold');
-        pdf.setTextColor(15, 23, 42);
+        pdf.setTextColor(...PDF_COLORS.SLATE_900);
       } else {
         pdf.setFont('helvetica', 'normal');
-        pdf.setTextColor(51, 65, 85);
+        pdf.setTextColor(...PDF_COLORS.SLATE_700);
       }
       pdf.text(line, notesX + textPadX, cursorY);
       cursorY += lineHeight;
@@ -470,6 +452,7 @@ export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> 
     pdf.addImage(dataUrl, 'PNG', MARGIN + (availW - drawW) / 2, contentTop + (contentH - drawH) / 2, drawW, drawH);
   }
 
+  drawPdfFooter(pdf, cachedTeamName);
   const safeSlug = title
     .toLowerCase()
     .replace(/[^a-z0-9áéíóúñ]+/gi, '-')

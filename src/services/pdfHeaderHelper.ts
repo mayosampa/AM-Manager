@@ -1,15 +1,97 @@
-import jsPDF from 'jspdf';
+import type jsPDF from 'jspdf';
 import { cacheService } from './cacheService';
-import { Team } from '../types';
+import type { Team } from '../types';
 import { sanitizeImageSrc } from '../shared/utils/urlSanitizer';
+import { PDF_COLORS, PDF_MARGIN_X, sanitizePdfText } from './pdfTheme';
 
-export interface UnifiedPdfHeaderOptions {
+export { sanitizePdfText };
+
+export interface PdfHeaderOptions {
   teamName: string;
   teamShield?: string;
+  amLogoDataUrl?: string | null;
   reportTitle: string;
   subtitle?: string;
   dateStr?: string;
   heightMm?: number;
+}
+
+export type UnifiedPdfHeaderOptions = PdfHeaderOptions;
+
+const AM_LOGO_CANDIDATES = ['/am-logo.svg', '/am-logo.png', '/logo.png'];
+let amLogoPromise: Promise<string | null> | null = null;
+let resolvedAmLogoDataUrl: string | null = null;
+
+function formatSpanishDate(date = new Date()): string {
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const yyyy = date.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+/**
+ * Rasteriza una URL o DataURL a PNG cuadrado transparente (256x256) manteniendo
+ * `object-contain` proporcional sin deformar el escudo ni el logo.
+ */
+function rasterizeSquarePng(src: string, size = 256): Promise<string | null> {
+  return new Promise<string | null>(resolve => {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const timer = setTimeout(() => resolve(null), 5000);
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          const natW = img.naturalWidth || img.width || size;
+          const natH = img.naturalHeight || img.height || size;
+          const scale = Math.min(size / natW, size / natH);
+          const drawW = natW * scale;
+          const drawH = natH * scale;
+          ctx.clearRect(0, 0, size, size);
+          ctx.drawImage(img, (size - drawW) / 2, (size - drawH) / 2, drawW, drawH);
+          resolve(canvas.toDataURL('image/png'));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
+      img.src = src;
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Carga y cachea en memoria el logo oficial de AM Manager rasterizado en PNG de alta resolución (256x256).
+ */
+export function loadAmLogoDataUrl(): Promise<string | null> {
+  if (resolvedAmLogoDataUrl) return Promise.resolve(resolvedAmLogoDataUrl);
+  if (!amLogoPromise) {
+    amLogoPromise = (async () => {
+      for (const candidate of AM_LOGO_CANDIDATES) {
+        const png = await rasterizeSquarePng(candidate, 256);
+        if (png) {
+          resolvedAmLogoDataUrl = png;
+          return png;
+        }
+      }
+      amLogoPromise = null;
+      return null;
+    })();
+  }
+  return amLogoPromise;
 }
 
 /**
@@ -28,12 +110,10 @@ export function getCachedTeamShield(teamName?: string, explicitShield?: string):
         `app_state_settings_${matched.id}`,
         null
       );
-      if (settings?.crestUrl && settings.crestUrl.trim()) {
-        return settings.crestUrl.trim();
-      }
+      if (settings?.crestUrl && settings.crestUrl.trim()) return settings.crestUrl.trim();
       const anyTeam = matched as Team & { shield?: string; crestUrl?: string };
-      if (anyTeam.shield) return anyTeam.shield;
       if (anyTeam.crestUrl) return anyTeam.crestUrl;
+      if (anyTeam.shield) return anyTeam.shield;
     }
   } catch {
     // ignore storage errors
@@ -42,157 +122,215 @@ export function getCachedTeamShield(teamName?: string, explicitShield?: string):
 }
 
 /**
- * Convierte cualquier URL o DataURL de escudo (PNG, JPEG, SVG, WebP o ruta local)
- * a un DataURL PNG listo para `doc.addImage(..., 'PNG', ...)` en jsPDF.
+ * Convierte el escudo configurado del club a DataURL PNG cuadrado (`object-contain`).
+ * Si el equipo no tiene escudo configurado, devuelve `undefined` para evitar duplicar el logo de AM Manager.
  */
 export async function resolveShieldDataUrl(
   teamShield?: string,
   teamName?: string
 ): Promise<string | undefined> {
-  const source = sanitizeImageSrc(getCachedTeamShield(teamName, teamShield)) || '/logo.png';
+  const source = sanitizeImageSrc(getCachedTeamShield(teamName, teamShield));
   if (!source) return undefined;
-
+  const png = await rasterizeSquarePng(source, 256);
+  if (png) return png;
   if (source.startsWith('data:image/png') || source.startsWith('data:image/jpeg')) {
     return source;
   }
-
-  return new Promise<string | undefined>((resolve) => {
-    try {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          const size = 240;
-          canvas.width = size;
-          canvas.height = size;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(undefined);
-            return;
-          }
-          const scale = Math.min(size / (img.width || size), size / (img.height || size));
-          const w = (img.width || size) * scale;
-          const h = (img.height || size) * scale;
-          ctx.clearRect(0, 0, size, size);
-          ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
-          resolve(canvas.toDataURL('image/png'));
-        } catch {
-          resolve(undefined);
-        }
-      };
-      img.onerror = () => resolve(undefined);
-      img.src = source;
-    } catch {
-      resolve(undefined);
-    }
-  });
+  return undefined;
 }
 
 /**
- * Dibuja la cabecera institucional unificada en todos los informes PDF de AM Manager:
- * - Barra superior oscura (#111214) con acento carmesí/rojo del club.
- * - Izquierda: Escudo del Equipo (teamShield) en alta nitidez (18x18mm).
- * - Junto al escudo: Categoría del documento en mayúsculas (reportTitle), Nombre del Equipo en grande y subtítulo/fecha.
- * - Derecha: Sello discreto de AM MANAGER y fecha del informe.
- *
- * Devuelve la coordenada Y (en mm) donde termina la cabecera para continuar el contenido.
+ * Resuelve en paralelo el escudo del club (si existe) y el logo oficial de AM Manager
+ * listos para inyectarse en `drawPdfHeader`.
  */
-export function drawUnifiedPdfHeader(doc: jsPDF, options: UnifiedPdfHeaderOptions): number {
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const headerH = options.heightMm ?? 30;
+export async function preparePdfHeaderAssets(
+  teamShield?: string,
+  teamName?: string
+): Promise<{ teamShield?: string; amLogoDataUrl: string | null }> {
+  const [shield, amLogo] = await Promise.all([
+    resolveShieldDataUrl(teamShield, teamName),
+    loadAmLogoDataUrl(),
+  ]);
+  return { teamShield: shield, amLogoDataUrl: amLogo };
+}
 
-  // Fondo institucional oscuro (#111214)
-  doc.setFillColor(17, 18, 20);
+/**
+ * Dibuja la cabecera editorial clara unificada de AM Manager:
+ * - Franja superior esmeralda (#059669) de 2.2 mm + fondo SLATE_50 (#F8FAFC) + borde inferior SLATE_200.
+ * - Izquierda: Escudo del club (si configurado) + tipo de informe + nombre equipo + subtítulo.
+ * - Derecha: Logo oficial de AM Manager (o fallback vectorial limpio) + texto AM MANAGER + fecha DD/MM/YYYY.
+ */
+export function drawPdfHeader(doc: jsPDF, options: PdfHeaderOptions): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const headerH = options.heightMm ?? 29;
+  const accentH = 2.2;
+
+  // Fondo editorial claro
+  doc.setFillColor(...PDF_COLORS.SLATE_50);
   doc.rect(0, 0, pageWidth, headerH, 'F');
 
-  // Línea de acento superior e inferior carmesí/rojo (#E11D48)
-  doc.setFillColor(225, 29, 72);
-  doc.rect(0, headerH - 1.2, pageWidth, 1.2, 'F');
+  // Franja superior de acento esmeralda (#059669)
+  doc.setFillColor(...PDF_COLORS.BRAND_EMERALD);
+  doc.rect(0, 0, pageWidth, accentH, 'F');
 
-  // Marco para el escudo a la izquierda (18x18mm)
-  const shieldSize = 18;
-  const shieldX = 12;
-  const shieldY = (headerH - 1.2 - shieldSize) / 2;
+  // Borde inferior sólido SLATE_200
+  doc.setFillColor(...PDF_COLORS.SLATE_200);
+  doc.rect(0, headerH - 0.4, pageWidth, 0.4, 'F');
 
-  doc.setFillColor(26, 28, 32);
-  doc.setDrawColor(55, 60, 70);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(shieldX - 1, shieldY - 1, shieldSize + 2, shieldSize + 2, 2.5, 2.5, 'FD');
+  // Bloque derecho: Logo oficial de AM Manager + AM MANAGER + fecha DD/MM/YYYY
+  const rightX = pageWidth - PDF_MARGIN_X;
+  const dateLabel = sanitizePdfText(options.dateStr || formatSpanishDate());
+  const amLogo = options.amLogoDataUrl !== undefined ? options.amLogoDataUrl : resolvedAmLogoDataUrl;
 
-  const resolvedShield = getCachedTeamShield(options.teamName, options.teamShield);
-  let shieldDrawn = false;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  const brandTextW = doc.getTextWidth('AM MANAGER');
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  const dateTextW = doc.getTextWidth(dateLabel);
+  const rightTextBlockW = Math.max(brandTextW, dateTextW, 20);
 
-  if (resolvedShield && resolvedShield.startsWith('data:image/')) {
+  const logoSize = 10.5;
+  const logoX = rightX - rightTextBlockW - logoSize - 3;
+  const logoY = accentH + (headerH - accentH - 0.4 - logoSize) / 2;
+
+  let logoDrawn = false;
+  if (amLogo && amLogo.startsWith('data:image/')) {
     try {
-      const format = resolvedShield.includes('image/jpeg') || resolvedShield.includes('image/jpg')
-        ? 'JPEG'
-        : 'PNG';
-      doc.addImage(resolvedShield, format, shieldX, shieldY, shieldSize, shieldSize);
-      shieldDrawn = true;
+      doc.addImage(amLogo, 'PNG', logoX, logoY, logoSize, logoSize);
+      logoDrawn = true;
     } catch {
-      shieldDrawn = false;
+      logoDrawn = false;
     }
   }
 
-  if (!shieldDrawn) {
-    // Fallback elegante con iniciales del club
-    const initials = (options.teamName || 'AM')
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map(w => w[0]?.toUpperCase() || '')
-      .join('') || 'AM';
+  if (!logoDrawn) {
+    doc.setFillColor(...PDF_COLORS.WHITE);
+    doc.setDrawColor(...PDF_COLORS.SLATE_200);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(logoX, logoY, logoSize, logoSize, 2, 2, 'FD');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(225, 29, 72);
-    doc.text(initials, shieldX + shieldSize / 2, shieldY + shieldSize / 2 + 1.5, {
-      align: 'center',
-    });
+    doc.setFontSize(7.5);
+    doc.setTextColor(...PDF_COLORS.BRAND_EMERALD);
+    doc.text('AM', logoX + logoSize / 2, logoY + logoSize / 2 + 1.2, { align: 'center' });
   }
 
-  // Bloque central-izquierdo junto al escudo
-  const textX = shieldX + shieldSize + 6;
-
-  // Categoría del documento en mayúsculas (ej. INFORME DE PARTIDO, PLANTILLA OFICIAL...)
+  const rightTextCenterY = accentH + (headerH - accentH - 0.4) / 2;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(244, 63, 94); // Rose-500
-  doc.text((options.reportTitle || 'INFORME OFICIAL').toUpperCase(), textX, 9.5);
+  doc.setFontSize(8.5);
+  doc.setTextColor(...PDF_COLORS.SLATE_900);
+  doc.text('AM MANAGER', rightX, rightTextCenterY - 0.8, { align: 'right' });
 
-  // Nombre del Equipo en grande
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14.5);
-  doc.setTextColor(255, 255, 255);
-  const cleanTeamName = (options.teamName || 'Equipo').toUpperCase();
-  doc.text(cleanTeamName, textX, 17);
-
-  // Subtítulo (rival, marcador, rango de fechas, etc.)
-  if (options.subtitle) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(185, 190, 200);
-    doc.text(options.subtitle, textX, 23.5);
-  }
-
-  // Derecha: Sello discreto AM MANAGER + Fecha
-  const rightX = pageWidth - 12;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(148, 163, 184);
-  doc.text('AM MANAGER', rightX, 10.5, { align: 'right' });
-
-  const dateLabel =
-    options.dateStr ||
-    new Date().toLocaleDateString('es-ES', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(120, 130, 145);
-  doc.text(dateLabel, rightX, 17, { align: 'right' });
+  doc.setFontSize(7.5);
+  doc.setTextColor(...PDF_COLORS.SLATE_500);
+  doc.text(dateLabel, rightX, rightTextCenterY + 3.8, { align: 'right' });
 
-  return headerH;
+  // Bloque izquierdo: Escudo del club (si configurado) + títulos
+  const explicitShield = options.teamShield?.startsWith('data:image/') ? options.teamShield : undefined;
+  let textX = PDF_MARGIN_X;
+
+  if (explicitShield) {
+    const boxSize = 17;
+    const boxX = PDF_MARGIN_X;
+    const boxY = accentH + (headerH - accentH - 0.4 - boxSize) / 2;
+
+    doc.setFillColor(...PDF_COLORS.WHITE);
+    doc.setDrawColor(...PDF_COLORS.SLATE_200);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(boxX, boxY, boxSize, boxSize, 2.2, 2.2, 'FD');
+
+    try {
+      const fmt = explicitShield.includes('image/jpeg') || explicitShield.includes('image/jpg') ? 'JPEG' : 'PNG';
+      const pad = 1.3;
+      doc.addImage(explicitShield, fmt, boxX + pad, boxY + pad, boxSize - pad * 2, boxSize - pad * 2);
+      textX = boxX + boxSize + 4.5;
+    } catch {
+      // ignore invalid crest
+    }
+  }
+
+  const maxLeftWidth = Math.max(60, logoX - textX - 5);
+
+  const cleanReportTitle = sanitizePdfText(options.reportTitle || 'INFORME OFICIAL').toUpperCase();
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...PDF_COLORS.BRAND_EMERALD);
+  const titleLines = doc.splitTextToSize(cleanReportTitle, maxLeftWidth);
+  doc.text(titleLines[0] || cleanReportTitle, textX, accentH + 6.4);
+
+  const cleanTeamName = sanitizePdfText(options.teamName || 'Equipo').toUpperCase();
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  doc.setTextColor(...PDF_COLORS.SLATE_900);
+  const teamLines = doc.splitTextToSize(cleanTeamName, maxLeftWidth);
+  doc.text(teamLines[0] || cleanTeamName, textX, accentH + 13.4);
+
+  if (options.subtitle) {
+    const cleanSub = sanitizePdfText(options.subtitle);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...PDF_COLORS.SLATE_500);
+    const subLines = doc.splitTextToSize(cleanSub, maxLeftWidth);
+    doc.text(subLines[0] || cleanSub, textX, accentH + 19.4);
+  }
+
+  return headerH + 6;
+}
+
+export const drawUnifiedPdfHeader = drawPdfHeader;
+
+/**
+ * Dibuja una cabecera compacta editorial clara en páginas de continuación (página 2+).
+ */
+export function drawPdfContinuationHeader(doc: jsPDF, title: string, teamName?: string): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const h = 13;
+
+  doc.setFillColor(...PDF_COLORS.SLATE_50);
+  doc.rect(0, 0, pageWidth, h, 'F');
+  doc.setFillColor(...PDF_COLORS.BRAND_EMERALD);
+  doc.rect(0, 0, pageWidth, 1.5, 'F');
+  doc.setFillColor(...PDF_COLORS.SLATE_200);
+  doc.rect(0, h - 0.3, pageWidth, 0.3, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(...PDF_COLORS.SLATE_700);
+  const leftLabel = sanitizePdfText(teamName ? `${title} · ${teamName}` : title);
+  doc.text(leftLabel, PDF_MARGIN_X, 8.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...PDF_COLORS.BRAND_EMERALD);
+  doc.text('AM MANAGER', pageWidth - PDF_MARGIN_X, 8.5, { align: 'right' });
+
+  return h + 5;
+}
+
+/**
+ * Dibuja el pie de página editorial unificado en todas las páginas del documento.
+ */
+export function drawPdfFooter(doc: jsPDF, teamName?: string): void {
+  const totalPages = doc.getNumberOfPages();
+  const cleanTeam = sanitizePdfText(teamName || '').trim();
+  const leftText = cleanTeam
+    ? sanitizePdfText(`AM Manager · ammanager.es  |  ${cleanTeam}`)
+    : sanitizePdfText('AM Manager · ammanager.es');
+
+  for (let page = 1; page <= totalPages; page++) {
+    doc.setPage(page);
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+
+    doc.setDrawColor(...PDF_COLORS.SLATE_200);
+    doc.setLineWidth(0.3);
+    doc.line(PDF_MARGIN_X, pageH - 11, pageW - PDF_MARGIN_X, pageH - 11);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...PDF_COLORS.SLATE_500);
+    doc.text(leftText, PDF_MARGIN_X, pageH - 6.5);
+    doc.text(`Página ${page} de ${totalPages}`, pageW - PDF_MARGIN_X, pageH - 6.5, { align: 'right' });
+  }
 }

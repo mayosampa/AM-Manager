@@ -1,6 +1,13 @@
 import { PlayerStatsAggregated } from './playerStatsAggregator';
 import { StatMetricsConfig, DEFAULT_STAT_METRICS, Team } from '../types';
-import { drawUnifiedPdfHeader, resolveShieldDataUrl } from './pdfHeaderHelper';
+import { drawPdfFooter, drawPdfHeader, preparePdfHeaderAssets } from './pdfHeaderHelper';
+import {
+  PDF_FOOTER_SPACE,
+  PDF_MARGIN_X,
+  getPrimaryTableStyles,
+  sanitizePdfRow,
+  sanitizePdfRows,
+} from './pdfTheme';
 import { cacheService } from './cacheService';
 
 export async function exportPerformanceToExcel(
@@ -53,21 +60,24 @@ export async function exportPerformanceToPDF(
   teamName?: string,
   teamShield?: string
 ): Promise<void> {
-  const { default: jsPDF } = await import('jspdf');
-  const autoTableModule = await import('jspdf-autotable');
+  const [{ default: jsPDF }, autoTableModule] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const autoTable = (autoTableModule as any).default || autoTableModule;
 
   const doc = new jsPDF({ orientation: 'landscape' });
 
   const resolvedTeamName =
     teamName || cacheService.get<Team[]>('teams', [])[0]?.name || 'Plantilla Oficial';
-  const resolvedShield = await resolveShieldDataUrl(teamShield, resolvedTeamName);
+  const assets = await preparePdfHeaderAssets(teamShield, resolvedTeamName);
 
-  const headerBottomY = drawUnifiedPdfHeader(doc, {
+  const startY = drawPdfHeader(doc, {
     teamName: resolvedTeamName,
-    teamShield: resolvedShield,
+    teamShield: assets.teamShield,
+    amLogoDataUrl: assets.amLogoDataUrl,
     reportTitle: 'INFORME DE RENDIMIENTO DE PLANTILLA',
-    subtitle: `Jugadores evaluados: ${sortedStats.length}   |   Estadísticas acumuladas de temporada`,
+    subtitle: `Jugadores evaluados: ${sortedStats.length} · Estadísticas acumuladas de temporada`,
   });
 
   const headRow: string[] = ['Dor.', 'Nombre', 'Conv.', 'Tit.', 'Part.'];
@@ -108,13 +118,13 @@ export async function exportPerformanceToPDF(
   });
 
   autoTable(doc, {
-    startY: headerBottomY + 6,
-    head: [headRow],
-    body: tableData,
-    theme: 'grid',
-    styles: { fontSize: 7.5, cellPadding: 2 },
-    headStyles: { fillColor: [239, 68, 68], fontSize: 7.5 },
+    startY,
+    margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, bottom: PDF_FOOTER_SPACE },
+    head: [sanitizePdfRow(headRow)],
+    body: sanitizePdfRows(tableData),
+    ...getPrimaryTableStyles({ fontSize: 7.5, cellPadding: 2.2 }),
   });
 
+  drawPdfFooter(doc, resolvedTeamName);
   doc.save('AM_Manager_Estadisticas.pdf');
 }

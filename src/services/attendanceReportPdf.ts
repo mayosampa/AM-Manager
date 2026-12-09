@@ -4,14 +4,27 @@ import { Player } from '../types';
 import { TeamSettings } from '../context/TeamContext';
 import { DailyPlan } from '../components/TrainingPlanner';
 import { isActiveRoster } from '../features/squad/domain/availability';
-import { drawUnifiedPdfHeader, resolveShieldDataUrl } from './pdfHeaderHelper';
+import {
+  drawPdfContinuationHeader,
+  drawPdfFooter,
+  drawPdfHeader,
+  preparePdfHeaderAssets,
+} from './pdfHeaderHelper';
+import {
+  PDF_COLORS,
+  PDF_FOOTER_SPACE,
+  PDF_MARGIN_X,
+  getPrimaryTableStyles,
+  sanitizePdfRow,
+  sanitizePdfRows,
+} from './pdfTheme';
 
 export type AttendanceReportMode = 'weekly' | 'monthly' | 'general';
 
 export interface PlayerSessionStatus {
   dateString: string;
-  formattedDate: string; // e.g. "12/10"
-  dayOfWeek: string;     // e.g. "Lun"
+  formattedDate: string;
+  dayOfWeek: string;
   status: 'present' | 'absent';
 }
 
@@ -42,9 +55,6 @@ export interface AttendanceReportData {
   perfectAttendanceCount: number;
 }
 
-/**
- * Calculates training attendance stats for all active roster players over weekly, monthly or season range.
- */
 export function calculateAttendanceReport(
   players: Player[],
   seasonPlan: Record<string, DailyPlan>,
@@ -54,7 +64,6 @@ export function calculateAttendanceReport(
 ): AttendanceReportData {
   const activePlayers = (players || []).filter(isActiveRoster);
 
-  // 1. Determine date filter interval
   let startInterval: Date | null = null;
   let endInterval: Date | null = null;
   let dateRangeLabel = '';
@@ -71,20 +80,15 @@ export function calculateAttendanceReport(
     dateRangeLabel = 'Temporada Completa (Historial General)';
   }
 
-  // 2. Scan seasonPlan to find valid training sessions
   const planEntries = Object.entries(seasonPlan || {});
   const evaluatedDatesMap = new Map<string, DailyPlan>();
 
   for (const [dateKey, dayPlan] of planEntries) {
     if (!dayPlan) continue;
-    // Must belong to this team if teamId is bound
     if (teamId && dayPlan.teamId && dayPlan.teamId !== teamId) continue;
-
-    // Discard match days and rest days
     if (dayPlan.isMatchDay || dayPlan.type === 'match') continue;
     if (dayPlan.isRestDay || dayPlan.type === 'rest') continue;
 
-    // Must be training session or have exercises/attendance registered
     const isTraining = dayPlan.type === 'training' ||
       (Array.isArray(dayPlan.plannedExercises) && dayPlan.plannedExercises.length > 0) ||
       (Array.isArray(dayPlan.attendedPlayers) && dayPlan.attendedPlayers.length > 0) ||
@@ -92,7 +96,6 @@ export function calculateAttendanceReport(
 
     if (!isTraining) continue;
 
-    // Check interval bounds
     let parsed: Date;
     try {
       parsed = parseISO(dateKey);
@@ -110,7 +113,6 @@ export function calculateAttendanceReport(
     evaluatedDatesMap.set(dateKey, dayPlan);
   }
 
-  // Sort dates chronologically
   const sortedDateKeys = Array.from(evaluatedDatesMap.keys()).sort((a, b) => a.localeCompare(b));
 
   const evaluatedDates: EvaluatedSessionDate[] = sortedDateKeys.map(dateKey => {
@@ -125,7 +127,6 @@ export function calculateAttendanceReport(
 
   const totalEvaluatedSessions = evaluatedDates.length;
 
-  // 3. Compute stats for each player
   const playerRecords: PlayerAttendanceRecord[] = activePlayers.map(player => {
     let presentCount = 0;
     let absentCount = 0;
@@ -141,11 +142,8 @@ export function calculateAttendanceReport(
         isPresent = !dayPlan.absentPlayers.includes(player.id);
       }
 
-      if (isPresent) {
-        presentCount++;
-      } else {
-        absentCount++;
-      }
+      if (isPresent) presentCount++;
+      else absentCount++;
 
       sessionDatesDetail.push({
         dateString: sessionDate.dateString,
@@ -169,7 +167,6 @@ export function calculateAttendanceReport(
     };
   });
 
-  // Sort players by attendance percentage descending, then by number/name
   playerRecords.sort((a, b) => {
     if (b.attendancePercentage !== a.attendancePercentage) {
       return b.attendancePercentage - a.attendancePercentage;
@@ -180,7 +177,6 @@ export function calculateAttendanceReport(
     return a.player.name.localeCompare(b.player.name);
   });
 
-  // 4. Overall KPIs
   const totalPercentages = playerRecords.reduce((acc, p) => acc + p.attendancePercentage, 0);
   const averageAttendancePercentage = playerRecords.length > 0
     ? Math.round(totalPercentages / playerRecords.length)
@@ -201,70 +197,32 @@ export function calculateAttendanceReport(
 }
 
 /**
- * Loads image as data URL for jsPDF insertion.
- */
-async function loadImgDataUrl(src: string): Promise<string | null> {
-  if (!src) return null;
-  if (src.startsWith('data:image')) return src;
-  try {
-    const res = await fetch(src, { mode: 'cors' });
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(reader.result as string);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Generates an official A4 Landscape attendance report in PDF format using jsPDF and autoTable.
+ * Generates an official A4 Landscape attendance report in PDF format using light editorial design.
  */
 export async function exportAttendanceReportPdf(
   reportData: AttendanceReportData,
   activeTeamName: string,
   teamSettings?: TeamSettings
 ): Promise<void> {
-  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+  const [{ default: jsPDF }, autoTableModule, assets] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
+    preparePdfHeaderAssets(teamSettings?.crestUrl, activeTeamName),
   ]);
+  const autoTable = (autoTableModule as any).default || autoTableModule;
 
-  const doc = new jsPDF({
-    orientation: 'landscape',
-    unit: 'mm',
-    format: 'a4',
-  });
-
-  const PAGE_WIDTH = 297;
-  const PAGE_HEIGHT = 210;
-  const MARGIN = 10;
-
-  // ── Full Page Dark Canvas Background ──
-  doc.setFillColor(10, 10, 12);
-  doc.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT, 'F');
-
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const modeTitle = reportData.mode === 'weekly' ? 'SEMANAL' : reportData.mode === 'monthly' ? 'MENSUAL' : 'GENERAL DE TEMPORADA';
-  const nowStr = format(new Date(), "d 'de' MMMM yyyy, HH:mm", { locale: es });
-  const teamShield = await resolveShieldDataUrl(teamSettings?.crestUrl, activeTeamName);
 
-  const headerBottomY = drawUnifiedPdfHeader(doc, {
+  const startY = drawPdfHeader(doc, {
     teamName: activeTeamName,
-    teamShield,
-    reportTitle: `INFORME DE ASISTENCIA — ${modeTitle}`,
-    subtitle: `Periodo: ${reportData.dateRangeLabel}   |   Sesiones: ${reportData.totalEvaluatedSessions}   |   Asistencia Media: ${reportData.averageAttendancePercentage}%   |   Plenos (100%): ${reportData.perfectAttendanceCount}`,
-    dateStr: `Emitido el ${nowStr}`,
+    teamShield: assets.teamShield,
+    amLogoDataUrl: assets.amLogoDataUrl,
+    reportTitle: `INFORME DE ASISTENCIA - ${modeTitle}`,
+    subtitle: `Periodo: ${reportData.dateRangeLabel} · Sesiones: ${reportData.totalEvaluatedSessions} · Asistencia Media: ${reportData.averageAttendancePercentage}% · Plenos (100%): ${reportData.perfectAttendanceCount}`,
   });
 
-  // ── Table Column Construction ──
-  // Base columns
   const tableHeaders: string[] = ['Dorsal', 'Jugador', 'Posición', 'Asistencias', 'Faltas', '% Asist.'];
-
-  // If sessions <= 14, include individual session day columns for detailed tracking
   const includeDateCols = reportData.evaluatedDates.length > 0 && reportData.evaluatedDates.length <= 14;
   if (includeDateCols) {
     for (const d of reportData.evaluatedDates) {
@@ -272,9 +230,8 @@ export async function exportAttendanceReportPdf(
     }
   }
 
-  // Build Table Rows
   const tableRows = reportData.playerRecords.map(rec => {
-    const row: any[] = [
+    const row: Array<string | number> = [
       rec.player.number !== undefined ? `#${rec.player.number}` : '-',
       rec.player.name,
       rec.player.position || 'Jugador',
@@ -286,61 +243,28 @@ export async function exportAttendanceReportPdf(
     if (includeDateCols) {
       for (const d of reportData.evaluatedDates) {
         const sessionDetail = rec.sessionDatesDetail.find(s => s.dateString === d.dateString);
-        row.push(sessionDetail?.status === 'present' ? 'SÍ' : 'NO');
+        row.push(sessionDetail?.status === 'present' ? 'SI' : 'NO');
       }
     }
 
     return row;
   });
 
-  // Render Table via autoTable
+  const baseStyles = getPrimaryTableStyles({ fontSize: 8, cellPadding: 2.2 });
+
   autoTable(doc, {
-    startY: headerBottomY + 5,
-    margin: { left: MARGIN, right: MARGIN, bottom: 12 },
-    head: [tableHeaders],
-    body: tableRows,
-    theme: 'grid',
-    styles: {
-      fontSize: 8,
-      cellPadding: 2,
-      font: 'helvetica',
-      textColor: [240, 240, 245],
-      lineColor: [40, 40, 48],
-      lineWidth: 0.2,
-      valign: 'middle',
-    },
+    startY,
+    margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, top: 18, bottom: PDF_FOOTER_SPACE },
+    head: [sanitizePdfRow(tableHeaders)],
+    body: sanitizePdfRows(tableRows),
+    ...baseStyles,
     headStyles: {
-      fillColor: [24, 24, 28],
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      lineColor: [50, 50, 60],
-      lineWidth: 0.3,
+      ...baseStyles.headStyles,
       halign: 'center',
     },
-    bodyStyles: {
-      fillColor: [22, 22, 26],
-      textColor: [240, 240, 245],
-    },
-    alternateRowStyles: {
-      fillColor: [14, 14, 17],
-      textColor: [240, 240, 245],
-    },
-    willDrawPage: (data) => {
-      // Paint full dark background on subsequent pages and repeat compact header
+    willDrawPage: (data: any) => {
       if (data.pageNumber > 1) {
-        doc.setFillColor(10, 10, 12);
-        doc.rect(0, 0, PAGE_WIDTH, PAGE_HEIGHT, 'F');
-
-        doc.setFillColor(18, 18, 21);
-        doc.rect(0, 0, PAGE_WIDTH, 14, 'F');
-
-        doc.setFillColor(239, 68, 68);
-        doc.rect(0, 13.2, PAGE_WIDTH, 0.8, 'F');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
-        doc.setTextColor(240, 240, 245);
-        doc.text(`CONTROL DE ASISTENCIA — ${activeTeamName} (${reportData.dateRangeLabel})`, MARGIN, 9);
+        drawPdfContinuationHeader(doc, `INFORME DE ASISTENCIA (${reportData.dateRangeLabel})`, activeTeamName);
       }
     },
     columnStyles: {
@@ -351,68 +275,45 @@ export async function exportAttendanceReportPdf(
       4: { halign: 'center', cellWidth: 18 },
       5: { halign: 'center', cellWidth: 22, fontStyle: 'bold' },
     },
-    didParseCell: (data) => {
-      // Color-code attendance percentage (column index 5)
+    didParseCell: (data: any) => {
       if (data.section === 'body' && data.column.index === 5) {
-        const text = String(data.cell.raw || '');
-        const val = parseInt(text.replace('%', ''), 10);
+        const val = parseInt(String(data.cell.raw || '').replace('%', ''), 10);
         if (!isNaN(val)) {
-          if (val >= 80) {
-            data.cell.styles.textColor = [16, 185, 129]; // Emerald
-          } else if (val >= 50) {
-            data.cell.styles.textColor = [245, 158, 11]; // Amber
-          } else {
-            data.cell.styles.textColor = [239, 68, 68]; // Red
-          }
+          data.cell.styles.textColor = val >= 80 ? PDF_COLORS.SUCCESS : val >= 50 ? PDF_COLORS.WARNING : PDF_COLORS.DANGER;
         }
       }
-      // Color-code session attendance (SÍ / NO)
       if (data.section === 'body' && includeDateCols && data.column.index >= 6) {
         data.cell.styles.halign = 'center';
         data.cell.styles.fontStyle = 'bold';
-        data.cell.styles.fontSize = 8.5;
-        if (data.cell.raw === 'SÍ' || data.cell.raw === 'SI') {
-          data.cell.styles.textColor = [52, 211, 153]; // Neon emerald
+        data.cell.styles.fontSize = 8;
+        if (data.cell.raw === 'SI') {
+          data.cell.styles.textColor = PDF_COLORS.SUCCESS;
         } else if (data.cell.raw === 'NO') {
-          data.cell.styles.textColor = [239, 68, 68]; // Red
+          data.cell.styles.textColor = PDF_COLORS.DANGER;
         }
       }
     },
-    didDrawPage: () => {
-      // Page Footer
-      const totalPages = doc.getNumberOfPages();
-      const currentPage = (doc as any).internal.getCurrentPageInfo().pageNumber;
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(120, 120, 130);
-      doc.text('Documento oficial emitido por AM Manager • Sistema de Gestión Técnica de Alto Rendimiento', MARGIN, PAGE_HEIGHT - 6);
-      doc.text(`Página ${currentPage} de ${totalPages}`, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 6, { align: 'right' });
-    },
   });
 
-  // Save the PDF file
-  const cleanMode = reportData.mode;
+  drawPdfFooter(doc, activeTeamName);
   const dateSlug = format(reportData.referenceDate, 'yyyy-MM-dd');
-  doc.save(`informe-asistencia-${cleanMode}-${dateSlug}.pdf`);
+  doc.save(`informe-asistencia-${reportData.mode}-${dateSlug}.pdf`);
 }
 
-/**
- * Generates an official Excel (.xlsx) attendance report.
- */
 export async function exportAttendanceReportExcel(
   reportData: AttendanceReportData,
-  activeTeamName: string
+  _activeTeamName: string
 ): Promise<void> {
   const XLSX = await import('xlsx');
 
   const rows = reportData.playerRecords.map(rec => {
     const rowObj: Record<string, string | number> = {
-      'Dorsal': rec.player.number !== undefined ? rec.player.number : '-',
-      'Jugador': rec.player.name,
-      'Posición': rec.player.position || 'Jugador',
-      'Asistencias': rec.presentCount,
+      Dorsal: rec.player.number !== undefined ? rec.player.number : '-',
+      Jugador: rec.player.name,
+      Posición: rec.player.position || 'Jugador',
+      Asistencias: rec.presentCount,
       'Sesiones Totales': rec.totalSessions,
-      'Faltas': rec.absentCount,
+      Faltas: rec.absentCount,
       '% Asistencia': `${rec.attendancePercentage}%`,
     };
 
@@ -429,7 +330,6 @@ export async function exportAttendanceReportExcel(
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Control Asistencia');
 
-  const cleanMode = reportData.mode;
   const dateSlug = format(reportData.referenceDate, 'yyyy-MM-dd');
-  XLSX.writeFile(workbook, `informe-asistencia-${cleanMode}-${dateSlug}.xlsx`);
+  XLSX.writeFile(workbook, `informe-asistencia-${reportData.mode}-${dateSlug}.xlsx`);
 }

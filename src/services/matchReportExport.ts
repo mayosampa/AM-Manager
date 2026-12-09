@@ -1,6 +1,21 @@
 import { MatchRecord, MatchTeamStats, Player, EventType, MatchEvent, StatMetricsConfig, DEFAULT_STAT_METRICS } from '../types';
 import { readLocalStatMetrics } from '../context/TeamContext';
-import { drawUnifiedPdfHeader, resolveShieldDataUrl } from './pdfHeaderHelper';
+import {
+  drawPdfContinuationHeader,
+  drawPdfFooter,
+  drawPdfHeader,
+  preparePdfHeaderAssets,
+  sanitizePdfText,
+} from './pdfHeaderHelper';
+import {
+  PDF_COLORS,
+  PDF_FOOTER_SPACE,
+  PDF_MARGIN_X,
+  getPrimaryTableStyles,
+  getSubtleTableStyles,
+  sanitizePdfRow,
+  sanitizePdfRows,
+} from './pdfTheme';
 
 export interface SingleMatchPlayerStat {
   isStarter: boolean;
@@ -403,32 +418,32 @@ export async function exportSingleMatchToPDF(
   defaultTeamName = 'Nuestro Equipo',
   metricsConfig?: StatMetricsConfig
 ): Promise<void> {
-  const { default: jsPDF } = await import('jspdf');
-  const autoTableModule = await import('jspdf-autotable');
+  const myTeamLabel = match.myTeamName || defaultTeamName;
+  const [{ default: jsPDF }, autoTableModule, assets] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+    preparePdfHeaderAssets(undefined, myTeamLabel),
+  ]);
   const autoTable = (autoTableModule as any).default || autoTableModule;
   const metrics: StatMetricsConfig = metricsConfig || readLocalStatMetrics(match.teamId) || DEFAULT_STAT_METRICS;
 
   const doc = new jsPDF({ orientation: 'portrait' });
-  const myTeamLabel = match.myTeamName || defaultTeamName;
   const rivalLabel = match.opponent || 'Rival';
   const isLocal = match.condition !== 'Visitante';
   const homeName = isLocal ? myTeamLabel : rivalLabel;
   const awayName = isLocal ? rivalLabel : myTeamLabel;
-  const dateStr = match.date ? new Date(match.date).toLocaleDateString('es-ES') : '';
+  const dateStr = match.date ? new Date(match.date).toLocaleDateString('es-ES') : undefined;
   const dateKey = match.date ? String(match.date).split('T')[0] : 'fecha';
 
-  const teamShield = await resolveShieldDataUrl(undefined, myTeamLabel);
-  const headerBottomY = drawUnifiedPdfHeader(doc, {
+  let currentY = drawPdfHeader(doc, {
     teamName: myTeamLabel,
-    teamShield,
-    reportTitle: `INFORME DE PARTIDO · ${(match.matchType || 'Liga').toUpperCase()} · ${(match.condition || 'Local').toUpperCase()}`,
-    subtitle: `${homeName}  ${match.score.home} - ${match.score.away}  ${awayName}   |   Resultado: ${match.matchResult || '-'}   |   Duración: ${Math.round((match.duration || 0) / 60)} min`,
+    teamShield: assets.teamShield,
+    amLogoDataUrl: assets.amLogoDataUrl,
+    reportTitle: `ACTA DE PARTIDO · ${(match.matchType || 'Liga').toUpperCase()} · ${(match.condition || 'Local').toUpperCase()}`,
+    subtitle: `${homeName} ${match.score.home} - ${match.score.away} ${awayName} · Resultado: ${match.matchResult || '-'} · Duración: ${Math.round((match.duration || 0) / 60)} min`,
     dateStr,
   });
 
-  let currentY = headerBottomY + 8;
-
-  // Section 1: Estadísticas Colectivas de Equipo
   const effectiveTeamStats = getEffectiveTeamStats(match);
   const myStats = effectiveTeamStats.myTeam;
   const rvStats = effectiveTeamStats.rival;
@@ -437,10 +452,10 @@ export async function exportSingleMatchToPDF(
   const myTotalShots = (myStats.shotsOnTarget || 0) + (myStats.shotsOffTarget || 0);
   const rvTotalShots = (rvStats.shotsOnTarget || 0) + (rvStats.shotsOffTarget || 0);
 
-  doc.setTextColor(30, 30, 35);
-  doc.setFontSize(12);
+  doc.setTextColor(...PDF_COLORS.SLATE_900);
+  doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
-  doc.text('1. Comparativa de Estadísticas de Equipo', 14, currentY);
+  doc.text('1. Comparativa de Estadísticas de Equipo', PDF_MARGIN_X, currentY);
 
   const collectiveRows: string[][] = [[`${myPoss}%`, 'Posesión', `${rvPoss}%`]];
   if (metrics.shotsOnTarget !== false || metrics.shotsOffTarget !== false) {
@@ -468,28 +483,30 @@ export async function exportSingleMatchToPDF(
     );
   }
 
+  const subtleStyles = getSubtleTableStyles({ fontSize: 8.5, cellPadding: 2.2 });
   autoTable(doc, {
     startY: currentY + 3,
-    head: [[myTeamLabel, 'Métrica Colectiva', rivalLabel]],
-    body: collectiveRows,
-    theme: 'grid',
-    styles: { fontSize: 8.5, cellPadding: 2, halign: 'center' },
-    headStyles: { fillColor: [239, 68, 68], textColor: 255, fontStyle: 'bold' },
+    margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, bottom: PDF_FOOTER_SPACE },
+    head: [sanitizePdfRow([myTeamLabel, 'Métrica Colectiva', rivalLabel])],
+    body: sanitizePdfRows(collectiveRows),
+    ...subtleStyles,
+    styles: { ...subtleStyles.styles, halign: 'center' },
+    headStyles: { ...subtleStyles.headStyles, halign: 'center' },
     columnStyles: {
       0: { fontStyle: 'bold', cellWidth: 55 },
-      1: { textColor: [90, 90, 100] },
+      1: { textColor: PDF_COLORS.SLATE_500 },
       2: { fontStyle: 'bold', cellWidth: 55 },
     },
   });
 
-  currentY = (doc as any).lastAutoTable.finalY + 10;
+  currentY = (doc as any).lastAutoTable.finalY + 9;
 
-  // Section 2: Estadísticas Individuales
   const { allPlayers, statsMap } = computeSingleMatchStats(match);
 
-  doc.setFontSize(12);
+  doc.setFontSize(11);
   doc.setFont('helvetica', 'bold');
-  doc.text('2. Estadísticas Individuales de los Jugadores', 14, currentY);
+  doc.setTextColor(...PDF_COLORS.SLATE_900);
+  doc.text('2. Estadísticas Individuales de los Jugadores', PDF_MARGIN_X, currentY);
 
   const playerHead: string[] = ['#', 'Jugador', 'Rol'];
   if (metrics.minutes !== false) playerHead.push('Min.');
@@ -523,28 +540,32 @@ export async function exportSingleMatchToPDF(
     return row;
   });
 
+  const primaryStyles = getPrimaryTableStyles({ fontSize: 7.5, cellPadding: 2 });
   autoTable(doc, {
     startY: currentY + 3,
-    head: [playerHead],
-    body: playerBody.length > 0 ? playerBody : [playerHead.map((_, idx) => (idx === 1 ? 'Sin jugadores registrados' : '-'))],
-    theme: 'grid',
-    styles: { fontSize: 7.5, cellPadding: 1.8, halign: 'center' },
-    columnStyles: { 1: { halign: 'left' } },
-    headStyles: { fillColor: [30, 30, 36], textColor: 255 },
+    margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, bottom: PDF_FOOTER_SPACE },
+    head: [sanitizePdfRow(playerHead)],
+    body: sanitizePdfRows(
+      playerBody.length > 0 ? playerBody : [playerHead.map((_, idx) => (idx === 1 ? 'Sin jugadores registrados' : '-'))]
+    ),
+    ...primaryStyles,
+    styles: { ...primaryStyles.styles, halign: 'center' },
+    headStyles: { ...primaryStyles.headStyles, halign: 'center' },
+    columnStyles: { 1: { halign: 'left', fontStyle: 'bold' } },
   });
 
-  currentY = (doc as any).lastAutoTable.finalY + 10;
+  currentY = (doc as any).lastAutoTable.finalY + 9;
 
-  // Section 3: Cronología de Eventos
   const chronologicalEvents = [...(match.events || [])].sort((a, b) => (a.time || 0) - (b.time || 0));
   if (chronologicalEvents.length > 0) {
     if (currentY > 240) {
       doc.addPage();
-      currentY = 20;
+      currentY = drawPdfContinuationHeader(doc, 'ACTA DE PARTIDO', myTeamLabel);
     }
-    doc.setFontSize(12);
+    doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
-    doc.text('3. Cronología de Eventos (Timeline)', 14, currentY);
+    doc.setTextColor(...PDF_COLORS.SLATE_900);
+    doc.text('3. Cronología de Eventos (Timeline)', PDF_MARGIN_X, currentY);
 
     const timelineBody = chronologicalEvents.map(ev => {
       const mainPlayer = allPlayers.find(p => p.id === ev.playerId) || rosterPlayers.find(p => p.id === ev.playerId);
@@ -554,7 +575,7 @@ export async function exportSingleMatchToPDF(
 
       let detail = '';
       if (ev.type === 'sub') {
-        detail = `Sale: ${mainPlayer ? `(${mainPlayer.number}) ${mainPlayer.name}` : '-'}  ->  Entra: ${
+        detail = `Sale: ${mainPlayer ? `(${mainPlayer.number}) ${mainPlayer.name}` : '-'} -> Entra: ${
           secondPlayer ? `(${secondPlayer.number}) ${secondPlayer.name}` : '-'
         }`;
       } else if (ev.type === 'own_goal' || ev.isOwnGoal) {
@@ -587,34 +608,35 @@ export async function exportSingleMatchToPDF(
 
     autoTable(doc, {
       startY: currentY + 3,
-      head: [['Tiempo', 'Acción', 'Jugador / Detalle']],
-      body: timelineBody,
-      theme: 'striped',
-      styles: { fontSize: 8, cellPadding: 2 },
+      margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, bottom: PDF_FOOTER_SPACE },
+      head: [sanitizePdfRow(['Tiempo', 'Acción', 'Jugador / Detalle'])],
+      body: sanitizePdfRows(timelineBody),
+      ...getSubtleTableStyles({ fontSize: 8, cellPadding: 2.2 }),
       columnStyles: {
         0: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
         1: { cellWidth: 45, fontStyle: 'bold' },
       },
-      headStyles: { fillColor: [239, 68, 68], textColor: 255 },
     });
 
-    currentY = (doc as any).lastAutoTable.finalY + 10;
+    currentY = (doc as any).lastAutoTable.finalY + 9;
   }
 
-  // Section 4: Notas del Partido
   if (match.notes && match.notes.trim()) {
-    if (currentY > 250) {
+    if (currentY > 248) {
       doc.addPage();
-      currentY = 20;
+      currentY = drawPdfContinuationHeader(doc, 'ACTA DE PARTIDO', myTeamLabel);
     }
-    doc.setFontSize(12);
+    doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
-    doc.text('4. Observaciones y Notas Tácticas', 14, currentY);
+    doc.setTextColor(...PDF_COLORS.SLATE_900);
+    doc.text('4. Observaciones y Notas Tácticas', PDF_MARGIN_X, currentY);
     doc.setFontSize(9.5);
     doc.setFont('helvetica', 'normal');
-    const splitNotes = doc.splitTextToSize(match.notes.trim(), 180);
-    doc.text(splitNotes, 14, currentY + 6);
+    doc.setTextColor(...PDF_COLORS.SLATE_700);
+    const splitNotes = doc.splitTextToSize(sanitizePdfText(match.notes.trim()), 182);
+    doc.text(splitNotes, PDF_MARGIN_X, currentY + 6);
   }
 
+  drawPdfFooter(doc, myTeamLabel);
   doc.save(`Informe_Partido_${sanitizeFilename(rivalLabel)}_${dateKey}.pdf`);
 }

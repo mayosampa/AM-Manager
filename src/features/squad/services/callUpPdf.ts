@@ -1,5 +1,11 @@
 import type { Player } from '../../../types';
-import { resolveCrestDataUrl } from '../../../shared/services/crestImage';
+import {
+  drawPdfFooter,
+  drawPdfHeader,
+  preparePdfHeaderAssets,
+  sanitizePdfText,
+} from '../../../services/pdfHeaderHelper';
+import { PDF_COLORS, PDF_FOOTER_SPACE, PDF_MARGIN_X } from '../../../services/pdfTheme';
 
 export interface CallUpPdfOptions {
   teamName: string;
@@ -12,68 +18,63 @@ export interface CallUpPdfOptions {
 }
 
 export async function downloadCallUpPdf(opts: CallUpPdfOptions): Promise<void> {
-  const { jsPDF } = await import('jspdf');
+  const [{ jsPDF }, assets] = await Promise.all([
+    import('jspdf'),
+    preparePdfHeaderAssets(opts.crestUrl, opts.teamName),
+  ]);
+
   const pdf = new jsPDF('p', 'mm', 'a4');
   const pageW = pdf.internal.pageSize.getWidth();
-  const margin = 16;
+  const pageH = pdf.internal.pageSize.getHeight();
+  const teamLabel = opts.teamName || 'CLUB DEPORTIVO';
 
-  let cursorY = 18;
-
-  if (opts.crestUrl) {
-    try {
-      const crestData = await resolveCrestDataUrl(opts.crestUrl);
-      if (crestData) {
-        pdf.addImage(crestData, 'PNG', pageW / 2 - 11, cursorY, 22, 22);
-        cursorY += 26;
-      }
-    } catch {
-      // ignore crest fallback
-    }
-  }
-
-  pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(18);
-  pdf.setTextColor(15, 23, 42);
-  pdf.text(opts.teamName || 'CLUB DEPORTIVO', pageW / 2, cursorY, { align: 'center' });
-  cursorY += 7;
-
-  pdf.setFontSize(11);
-  pdf.setTextColor(5, 150, 105);
-  pdf.text(`CONVOCATORIA OFICIAL · vs ${opts.rival}`.toUpperCase(), pageW / 2, cursorY, { align: 'center' });
-  cursorY += 6;
-
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(9.5);
-  pdf.setTextColor(100, 116, 139);
-  pdf.text(`${opts.fecha}  ·  ${opts.hora}  ·  ${opts.campo}`, pageW / 2, cursorY, { align: 'center' });
-  cursorY += 6;
-
-  pdf.setDrawColor(226, 232, 240);
-  pdf.line(margin, cursorY, pageW - margin, cursorY);
-  cursorY += 8;
+  let cursorY = drawPdfHeader(pdf, {
+    teamName: teamLabel,
+    teamShield: assets.teamShield,
+    amLogoDataUrl: assets.amLogoDataUrl,
+    reportTitle: 'CONVOCATORIA OFICIAL',
+    subtitle: `vs ${opts.rival} · ${opts.fecha} · ${opts.hora} · ${opts.campo}`,
+  });
 
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(10);
-  pdf.setTextColor(15, 23, 42);
-  pdf.text(`JUGADORES CONVOCADOS (${opts.players.length})`, margin, cursorY);
+  pdf.setTextColor(...PDF_COLORS.SLATE_900);
+  pdf.text(sanitizePdfText(`JUGADORES CONVOCADOS (${opts.players.length})`), PDF_MARGIN_X, cursorY);
   cursorY += 7;
 
-  const colW = (pageW - margin * 2 - 8) / 2;
+  const colW = (pageW - PDF_MARGIN_X * 2 - 8) / 2;
+  const rowHeight = 9.5;
+  let rowIndex = 0;
+
   opts.players.forEach((p, idx) => {
     const col = idx % 2;
-    const row = Math.floor(idx / 2);
-    const x = margin + col * (colW + 8);
-    const y = cursorY + row * 9;
-    pdf.setFillColor(248, 250, 252);
-    pdf.setDrawColor(226, 232, 240);
-    pdf.roundedRect(x, y - 5, colW, 7.5, 1.5, 1.5, 'FD');
+    if (col === 0 && idx > 0) rowIndex += 1;
+
+    let y = cursorY + rowIndex * rowHeight;
+    if (col === 0 && y + 6 > pageH - PDF_FOOTER_SPACE) {
+      pdf.addPage();
+      cursorY = 18;
+      rowIndex = 0;
+      y = cursorY;
+    }
+
+    const x = PDF_MARGIN_X + col * (colW + 8);
+    pdf.setFillColor(...PDF_COLORS.SLATE_50);
+    pdf.setDrawColor(...PDF_COLORS.SLATE_200);
+    pdf.setLineWidth(0.25);
+    pdf.roundedRect(x, y - 5.2, colW, 7.8, 1.5, 1.5, 'FD');
+
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(9);
-    pdf.setTextColor(15, 23, 42);
-    pdf.text(`${idx + 1}. ${p.name}`, x + 3, y);
-    pdf.setTextColor(5, 150, 105);
-    pdf.text(`#${p.number}`, x + colW - 3, y, { align: 'right' });
+    pdf.setTextColor(...PDF_COLORS.SLATE_900);
+    const posStr = p.position ? ` (${p.position})` : '';
+    pdf.text(sanitizePdfText(`${idx + 1}. ${p.name}${posStr}`), x + 3, y);
+
+    pdf.setTextColor(...PDF_COLORS.BRAND_EMERALD);
+    pdf.text(`#${p.number ?? '-'}`, x + colW - 3, y, { align: 'right' });
   });
 
-  pdf.save(`Convocatoria_${opts.teamName || 'Equipo'}.pdf`);
+  drawPdfFooter(pdf, teamLabel);
+  const safeName = (opts.teamName || 'Equipo').replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'Equipo';
+  pdf.save(`Convocatoria_${safeName}.pdf`);
 }
