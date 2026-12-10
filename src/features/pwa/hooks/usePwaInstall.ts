@@ -5,22 +5,46 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+declare global {
+  interface Window {
+    __deferredPwaPrompt?: BeforeInstallPromptEvent | null;
+    __pwaInstalled?: boolean;
+  }
+}
+
+let deferredInstallPrompt: BeforeInstallPromptEvent | null =
+  typeof window !== 'undefined' ? window.__deferredPwaPrompt ?? null : null;
 const promptListeners = new Set<() => void>();
 
 function notifyPromptListeners() {
   promptListeners.forEach(fn => fn());
 }
 
+function getDeferredPrompt(): BeforeInstallPromptEvent | null {
+  if (deferredInstallPrompt) return deferredInstallPrompt;
+  if (typeof window !== 'undefined' && window.__deferredPwaPrompt) {
+    deferredInstallPrompt = window.__deferredPwaPrompt;
+    return deferredInstallPrompt;
+  }
+  return null;
+}
+
+function setDeferredPrompt(prompt: BeforeInstallPromptEvent | null) {
+  deferredInstallPrompt = prompt;
+  if (typeof window !== 'undefined') {
+    window.__deferredPwaPrompt = prompt;
+  }
+  notifyPromptListeners();
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
-    deferredInstallPrompt = e as BeforeInstallPromptEvent;
-    notifyPromptListeners();
+    setDeferredPrompt(e as BeforeInstallPromptEvent);
   });
   window.addEventListener('appinstalled', () => {
-    deferredInstallPrompt = null;
-    notifyPromptListeners();
+    window.__pwaInstalled = true;
+    setDeferredPrompt(null);
   });
 }
 
@@ -28,7 +52,7 @@ function detectStandaloneMode(): boolean {
   if (typeof window === 'undefined') return false;
   const mediaStandalone = Boolean(window.matchMedia?.('(display-mode: standalone)').matches);
   const iosStandalone = Boolean((window.navigator as { standalone?: boolean } | undefined)?.standalone);
-  return mediaStandalone || iosStandalone;
+  return mediaStandalone || iosStandalone || Boolean(window.__pwaInstalled);
 }
 
 function detectIosDevice(): boolean {
@@ -40,20 +64,21 @@ function detectIosDevice(): boolean {
 
 export function usePwaInstall() {
   const [isInstalled, setIsInstalled] = useState<boolean>(() => detectStandaloneMode());
-  const [hasNativePrompt, setHasNativePrompt] = useState<boolean>(() => deferredInstallPrompt !== null);
+  const [hasNativePrompt, setHasNativePrompt] = useState<boolean>(() => getDeferredPrompt() !== null);
   const isIos = detectIosDevice();
 
   useEffect(() => {
     const syncState = () => {
       setIsInstalled(detectStandaloneMode());
-      setHasNativePrompt(deferredInstallPrompt !== null);
+      setHasNativePrompt(getDeferredPrompt() !== null);
     };
 
     promptListeners.add(syncState);
     const mq = window.matchMedia?.('(display-mode: standalone)');
     const onDisplayChange = () => setIsInstalled(detectStandaloneMode());
     const onInstalled = () => {
-      deferredInstallPrompt = null;
+      window.__pwaInstalled = true;
+      setDeferredPrompt(null);
       setIsInstalled(true);
       setHasNativePrompt(false);
     };
@@ -70,17 +95,18 @@ export function usePwaInstall() {
   }, []);
 
   const triggerInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'manual'> => {
-    if (!deferredInstallPrompt) return 'manual';
+    const promptEvent = getDeferredPrompt();
+    if (!promptEvent) return 'manual';
     try {
-      await deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
       if (choice?.outcome === 'accepted') {
-        deferredInstallPrompt = null;
-        setHasNativePrompt(false);
+        setDeferredPrompt(null);
         return 'accepted';
       }
       return 'dismissed';
     } catch {
+      setDeferredPrompt(null);
       return 'manual';
     }
   }, []);

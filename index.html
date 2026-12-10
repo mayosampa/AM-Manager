@@ -27,6 +27,18 @@
   </head>
   <body class="bg-[#F8FAFC] text-slate-900 antialiased selection:bg-emerald-100 selection:text-emerald-950">
     <div id="root"></div>
+    <script>
+      window.__deferredPwaPrompt = null;
+      window.__pwaInstalled = false;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__deferredPwaPrompt = e;
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__deferredPwaPrompt = null;
+        window.__pwaInstalled = true;
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
