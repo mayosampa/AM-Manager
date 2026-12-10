@@ -59,7 +59,7 @@ export default defineConfig(() => {
                 request.destination === 'style',
               handler: 'NetworkFirst' as const,
               options: {
-                cacheName: 'app-shell-v7',
+                cacheName: 'app-shell-v8',
                 networkTimeoutSeconds: 5,
                 expiration: {
                   maxEntries: 80,
@@ -75,7 +75,7 @@ export default defineConfig(() => {
                 request.destination === 'font',
               handler: 'CacheFirst' as const,
               options: {
-                cacheName: 'static-assets-v2',
+                cacheName: 'static-assets-v3',
                 expiration: {
                   maxEntries: 60,
                   maxAgeSeconds: 7 * 24 * 60 * 60, // 7 days
