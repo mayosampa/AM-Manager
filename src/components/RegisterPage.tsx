@@ -7,12 +7,7 @@ import {
 import { AmBrandLogo } from '../shared/ui/AmBrandLogo';
 import { AmWatermark } from '../shared/ui/AmWatermark';
 import { RegisterValueSidebar } from '../features/auth/components/RegisterValueSidebar';
-import {
-  CURRENT_DPA_VERSION,
-  LEGAL_VERSION,
-  LegalDocType,
-  LegalModals,
-} from '../features/legal/components/LegalModals';
+import { CURRENT_DPA_VERSION, LEGAL_VERSION, LegalDocType, LegalModals } from '../features/legal/components/LegalModals';
 import { CookieConsentBanner } from '../features/legal/components/CookieConsentBanner';
 
 export interface RegisterPageProps {
@@ -57,23 +52,15 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
     try {
       const acceptedAt = new Date().toISOString();
       const { data, error: signUpErr } = await supabase.auth.signUp({
-        email: form.email.trim(),
-        password: form.password,
+        email: form.email.trim(), password: form.password,
         options: {
           emailRedirectTo: window.location.origin,
           data: {
-            full_name: form.fullName.trim(),
-            birth_year: parsedYear,
-            club_name: form.clubName.trim(),
-            coach_role: form.coachRole,
-            main_category: form.mainCategory,
-            province: form.province.trim(),
-            accepted_terms_at: acceptedAt,
-            terms_version: LEGAL_VERSION,
-            club_authorization_declared: true,
-            minors_consent_declared: true,
-            dpa_version: CURRENT_DPA_VERSION,
-            dpa_accepted_at: acceptedAt,
+            full_name: form.fullName.trim(), birth_year: parsedYear, club_name: form.clubName.trim(),
+            coach_role: form.coachRole, main_category: form.mainCategory, province: form.province.trim(),
+            accepted_terms_at: acceptedAt, terms_version: LEGAL_VERSION,
+            club_authorization_declared: true, minors_consent_declared: true,
+            dpa_version: CURRENT_DPA_VERSION, dpa_accepted_at: acceptedAt,
           },
         },
       });
@@ -139,62 +126,28 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
             <div className="space-y-3.5">
               <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-2">Bloque B · Perfil del Entrenador</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">Nombre y Apellidos *</label>
-                  <input type="text" value={form.fullName} onChange={e => setField('fullName', e.target.value)} required placeholder="Ej: Carlos Mendoza" className={FIELD_CLS} />
-                </div>
-                <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">Año de nacimiento (opc.)</label>
-                  <input type="number" min={1940} max={2010} value={form.birthYear} onChange={e => setField('birthYear', e.target.value)} placeholder="Ej: 1992" className={FIELD_CLS} />
-                </div>
-                <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">Club actual (opc.)</label>
-                  <input type="text" value={form.clubName} onChange={e => setField('clubName', e.target.value)} placeholder="Ej: C.D. Álora (o Sin equipo)" className={FIELD_CLS} />
-                </div>
-                <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">Provincia (opc.)</label>
-                  <input type="text" value={form.province} onChange={e => setField('province', e.target.value)} placeholder="Ej: Málaga" className={FIELD_CLS} />
-                </div>
-                <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">Rol en el cuerpo técnico *</label>
-                  <select value={form.coachRole} onChange={e => setField('coachRole', e.target.value as CoachRole)} className={FIELD_CLS}>
-                    {COACH_ROLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">Categoría principal *</label>
-                  <select value={form.mainCategory} onChange={e => setField('mainCategory', e.target.value as MainCategory)} className={FIELD_CLS}>
-                    {MAIN_CATEGORY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                </div>
+                <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Nombre y Apellidos *</label><input type="text" value={form.fullName} onChange={e => setField('fullName', e.target.value)} required placeholder="Ej: Carlos Mendoza" className={FIELD_CLS} /></div>
+                <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Año de nacimiento (opc.)</label><input type="number" min={1940} max={2010} value={form.birthYear} onChange={e => setField('birthYear', e.target.value)} placeholder="Ej: 1992" className={FIELD_CLS} /></div>
+                <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Club actual (opc.)</label><input type="text" value={form.clubName} onChange={e => setField('clubName', e.target.value)} placeholder="Ej: C.D. Miramar (o Sin equipo)" className={FIELD_CLS} /></div>
+                <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Provincia (opc.)</label><input type="text" value={form.province} onChange={e => setField('province', e.target.value)} placeholder="Ej: Sevilla" className={FIELD_CLS} /></div>
+                <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Rol en el cuerpo técnico *</label><select value={form.coachRole} onChange={e => setField('coachRole', e.target.value as CoachRole)} className={FIELD_CLS}>{COACH_ROLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
+                <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Categoría principal *</label><select value={form.mainCategory} onChange={e => setField('mainCategory', e.target.value as MainCategory)} className={FIELD_CLS}>{MAIN_CATEGORY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
               </div>
             </div>
 
             <div className="space-y-3 pt-1">
               <label className="flex items-start gap-2.5 text-[11.5px] text-slate-600 leading-relaxed cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={acceptedLegal}
-                  onChange={e => setAcceptedLegal(e.target.checked)}
-                  className="mt-0.5 accent-[#059669] rounded cursor-pointer shrink-0"
-                />
+                <input type="checkbox" checked={acceptedLegal} onChange={e => setAcceptedLegal(e.target.checked)} className="mt-0.5 accent-[#059669] rounded cursor-pointer shrink-0" />
                 <span>
                   He leído y acepto las{' '}
-                  <button type="button" onClick={() => setLegalTab('terms')} className="text-[#059669] hover:underline font-medium cursor-pointer">Condiciones de Uso</button>
-                  , la{' '}
-                  <button type="button" onClick={() => setLegalTab('privacy')} className="text-[#059669] hover:underline font-medium cursor-pointer">Política de Privacidad</button>
-                  {' '}y el{' '}
+                  <button type="button" onClick={() => setLegalTab('terms')} className="text-[#059669] hover:underline font-medium cursor-pointer">Condiciones de Uso</button>, la{' '}
+                  <button type="button" onClick={() => setLegalTab('privacy')} className="text-[#059669] hover:underline font-medium cursor-pointer">Política de Privacidad</button>{' '}y el{' '}
                   <button type="button" onClick={() => setLegalTab('dpa')} className="text-[#059669] hover:underline font-medium cursor-pointer">Contrato de Encargo de Tratamiento (DPA Art. 28)</button>.
                 </span>
               </label>
 
               <label className="flex items-start gap-2.5 text-[11.5px] text-slate-600 leading-relaxed cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={declaredClubAuth}
-                  onChange={e => setDeclaredClubAuth(e.target.checked)}
-                  className="mt-0.5 accent-[#059669] rounded cursor-pointer shrink-0"
-                />
+                <input type="checkbox" checked={declaredClubAuth} onChange={e => setDeclaredClubAuth(e.target.checked)} className="mt-0.5 accent-[#059669] rounded cursor-pointer shrink-0" />
                 <span>
                   Declaro bajo mi responsabilidad contar con autorización del club/entidad para gestionar la plantilla y cumplir con el consentimiento parental del Art. 7 LOPDGDD si trato datos de menores de 14 años.
                 </span>

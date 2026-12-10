@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ClipboardCheck, Cookie, Download, FileText, Loader2, LogOut, Save, ShieldCheck, Trash2, User } from 'lucide-react';
+import { Check, ClipboardCheck, Cookie, Download, FileText, Loader2, LogOut, Save, ShieldCheck, Smartphone, Trash2, User } from 'lucide-react';
 import { supabase } from '../../../services/supabase';
 import { performCleanLogout } from '../../../services/authSession';
 import { loadCurrentCoachProfile, saveCurrentCoachProfile } from '../../../services/userProfileService';
 import { LegalDocType, LegalModals } from '../../legal/components/LegalModals';
 import { GdprEraseModal } from '../../legal/components/GdprEraseModal';
+import { usePwaInstall } from '../../../hooks/usePwaInstall';
+import { PwaInstallModal } from '../../pwa/components/PwaInstallModal';
 import {
   checkIsMultiUserClubMember,
   deleteAllUserDataAndLogout,
@@ -24,6 +26,8 @@ export const AccountLegalSection: React.FC = () => {
   const [erasing, setErasing] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [eraseError, setEraseError] = useState<string | null>(null);
+  const [showPwaModal, setShowPwaModal] = useState(false);
+  const { isInstalled, canPromptNative, isIos, triggerInstall } = usePwaInstall();
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -145,15 +149,27 @@ export const AccountLegalSection: React.FC = () => {
           </div>
 
           <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
-            <button
-              type="button"
-              onClick={handleExportJson}
-              disabled={exportingJson}
-              className="h-8 px-3.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[12px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              {exportingJson ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-              <span>Exportar todos mis datos (JSON · Art. 20)</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {!isInstalled && (
+                <button
+                  type="button"
+                  onClick={async () => { const res = await triggerInstall(); if (res === 'manual') setShowPwaModal(true); }}
+                  className="h-8 px-3.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-medium flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-[#059669]" />
+                  <span>Instalar aplicación en este dispositivo</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleExportJson}
+                disabled={exportingJson}
+                className="h-8 px-3.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[12px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {exportingJson ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                <span>Exportar todos mis datos (JSON · Art. 20)</span>
+              </button>
+            </div>
 
             <button
               type="button"
@@ -167,6 +183,7 @@ export const AccountLegalSection: React.FC = () => {
         </div>
       </section>
 
+      <PwaInstallModal isOpen={showPwaModal} onClose={() => setShowPwaModal(false)} canPromptNative={canPromptNative} isIos={isIos} isInstalled={isInstalled} onTriggerNativeInstall={triggerInstall} />
       <LegalModals isOpen={legalTab !== null} initialTab={legalTab || 'terms'} onClose={() => setLegalTab(null)} />
       <GdprEraseModal
         isOpen={showEraseModal}

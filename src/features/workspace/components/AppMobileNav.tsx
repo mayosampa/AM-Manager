@@ -53,7 +53,10 @@ export const AppMobileNav: React.FC<AppMobileNavProps> = ({ workspaceMode, activ
   const items = workspaceMode === 'coordinator' ? COORDINATOR_MOBILE_ITEMS : COACH_MOBILE_ITEMS;
 
   return (
-    <nav className="md:hidden fixed bottom-0 w-full bg-white/95 backdrop-blur-sm border-t border-slate-200 z-50 flex items-center justify-start sm:justify-around overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] px-2 py-1.5 pb-safe gap-1">
+    <nav
+      className="md:hidden fixed bottom-0 w-full bg-white/95 backdrop-blur-sm border-t border-slate-200 z-50 flex items-center justify-start sm:justify-around overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] px-2 pt-1.5 gap-1"
+      style={{ paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom, 0px))' }}
+    >
       {items.map(([view, label, IconComp]) => (
         <button
           key={view}

@@ -37,6 +37,13 @@
     letter-spacing: -0.011em;
   }
 
+  @media (display-mode: standalone) {
+    html,
+    body {
+      overscroll-behavior-y: contain;
+    }
+  }
+
   h1, h2, h3, h4 {
     letter-spacing: -0.025em;
   }

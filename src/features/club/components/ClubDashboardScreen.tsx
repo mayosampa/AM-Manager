@@ -12,6 +12,7 @@ import { ClubTeamsOverviewGrid } from './ClubTeamsOverviewGrid';
 import { ClubStaffAndInvitePanel } from './ClubStaffAndInvitePanel';
 import { ClubTeamInspectorModal } from './ClubTeamInspectorModal';
 import { ClubCoordinatorAlertsCard } from './ClubCoordinatorAlertsCard';
+import { PwaInstallBanner } from '../../pwa/components/PwaInstallBanner';
 
 interface ClubDashboardScreenProps {
   section?: 'overview' | 'teams' | 'staff';
@@ -74,6 +75,7 @@ export const ClubDashboardScreen: React.FC<ClubDashboardScreenProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto w-full flex flex-col gap-6 pb-20">
+      <PwaInstallBanner />
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
         <div className="flex items-start gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">

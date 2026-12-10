@@ -4,9 +4,7 @@ import { useSession } from './context/SessionContext';
 import { supabase } from './services/supabase';
 import { performCleanLogout } from './services/authSession';
 import { getLocalTodayDateString } from './services/matchSync';
-import { LandingPage } from './components/LandingPage';
 import { Login } from './components/Login';
-import { RegisterPage } from './components/RegisterPage';
 import { AmBrandLogo } from './shared/ui/AmBrandLogo';
 import { AmWatermark } from './shared/ui/AmWatermark';
 import { PasswordRecoveryModal } from './features/auth/components/PasswordRecoveryModal';
@@ -103,9 +101,12 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    if (unauthView === 'register') return <RegisterPage onBackToLanding={() => navigateUnauthView('landing')} onGoToLogin={() => navigateUnauthView('login')} />;
-    if (unauthView === 'login') return <Login onBackToLanding={() => navigateUnauthView('landing')} onGoToRegister={() => navigateUnauthView('register')} />;
-    return <LandingPage onLogin={() => navigateUnauthView('login')} onRegister={() => navigateUnauthView('register')} />;
+    return (
+      <Login
+        initialAuthMode={unauthView === 'register' ? 'register' : 'login'}
+        onAuthModeChange={mode => navigateUnauthView(mode === 'register' ? 'register' : 'login')}
+      />
+    );
   }
 
   const exitBoardView = workspaceMode === 'coordinator' ? 'coord-overview' : 'home';

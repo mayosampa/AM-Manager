@@ -43,7 +43,11 @@ export const AppTopbar: React.FC<AppTopbarProps> = ({
   const defaultHomeView: AppView = workspaceMode === 'coordinator' ? 'coord-overview' : 'home';
 
   return (
-    <header className="h-14 px-3 sm:px-4 border-b border-slate-200 flex items-center justify-between gap-2 bg-white/95 backdrop-blur-sm z-30 shrink-0">
+    <header
+      className="border-b border-slate-200 bg-white/95 backdrop-blur-sm z-30 shrink-0"
+      style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+    >
+      <div className="h-14 px-3 sm:px-4 flex items-center justify-between gap-2">
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <button
           type="button"
@@ -147,6 +151,7 @@ export const AppTopbar: React.FC<AppTopbarProps> = ({
         >
           <LogOut className="w-3.5 h-3.5" />
         </button>
+      </div>
       </div>
     </header>
   );

@@ -77,7 +77,11 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
   };
 
   return (
-    <div className="flex-1 min-h-0 min-w-0 h-full relative flex items-center justify-center bg-[#0f5132] p-0.5 sm:p-1 overflow-hidden select-none overscroll-none" ref={containerRef}>
+    <div
+      className="flex-1 min-h-0 min-w-0 h-full relative flex items-center justify-center bg-[#0f5132] p-0.5 sm:p-1 overflow-hidden select-none overscroll-none touch-none"
+      style={{ touchAction: 'none' }}
+      ref={containerRef}
+    >
       <div
         ref={boardRef}
         className={`relative bg-[#15803d] ring-2 ring-[#15803d] rounded-xs shadow-md touch-none shrink-0 ${boardState.currentTool === 'draw' ? 'cursor-crosshair' : ''}`}
