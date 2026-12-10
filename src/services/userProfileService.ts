@@ -20,7 +20,7 @@ export const COACH_ROLE_OPTIONS: { value: CoachRole; label: string }[] = [
   { value: 'segundo_entrenador', label: 'Segundo Entrenador' },
   { value: 'preparador_fisico', label: 'Preparador Físico' },
   { value: 'entrenador_porteros', label: 'Entrenador de Porteros' },
-  { value: 'coordinador', label: 'Coordinador / Director Deportivo' },
+  { value: 'coordinador', label: 'Coordinador / Director Deportivo / Club' },
 ];
 
 export const MAIN_CATEGORY_OPTIONS: { value: MainCategory; label: string }[] = [

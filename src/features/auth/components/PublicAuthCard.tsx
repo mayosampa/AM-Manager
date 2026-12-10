@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, Lock } from 'lucide-react';
 import { supabase } from '../../../services/supabase';
 import { syncUserProfileFromAuthUser } from '../../../services/userProfileService';
+import type { CoachRole } from '../../../services/userProfileService';
 import type { LegalDocType } from '../../legal/components/LegalModals';
 import { PublicRegisterForm } from './PublicRegisterForm';
 
@@ -12,6 +13,7 @@ interface PublicAuthCardProps {
   onChangeTab: (tab: PublicAuthTab) => void;
   onOpenLegal: (tab: LegalDocType) => void;
   emailInputRef?: React.RefObject<HTMLInputElement | null>;
+  initialRegisterRole?: CoachRole;
 }
 
 export const PublicAuthCard: React.FC<PublicAuthCardProps> = ({
@@ -19,6 +21,7 @@ export const PublicAuthCard: React.FC<PublicAuthCardProps> = ({
   onChangeTab,
   onOpenLegal,
   emailInputRef,
+  initialRegisterRole,
 }) => {
   const [isForgotMode, setIsForgotMode] = useState(false);
   const [email, setEmail] = useState('');
@@ -93,6 +96,7 @@ export const PublicAuthCard: React.FC<PublicAuthCardProps> = ({
         <PublicRegisterForm
           onOpenLegal={onOpenLegal}
           onSwitchToLogin={() => onChangeTab('login')}
+          initialCoachRole={initialRegisterRole}
         />
       ) : (
         <form onSubmit={handleLoginSubmit} className="space-y-3.5">

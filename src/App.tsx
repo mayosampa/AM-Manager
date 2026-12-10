@@ -122,7 +122,15 @@ export default function App() {
       )}
 
       {activeView === 'tactics' ? (
-        <div className="fixed inset-0 z-40 w-screen h-[100dvh] flex flex-col bg-[#F8FAFC] text-slate-900 overflow-hidden">
+        <div
+          className="fixed inset-0 z-40 h-[100dvh] w-[100dvw] flex flex-col bg-[#F8FAFC] text-slate-900 overflow-hidden"
+          style={{
+            paddingTop: 'env(safe-area-inset-top, 0px)',
+            paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+            paddingLeft: 'env(safe-area-inset-left, 0px)',
+            paddingRight: 'env(safe-area-inset-right, 0px)',
+          }}
+        >
           <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[#F8FAFC]"><Loader2 className="w-5 h-5 animate-spin text-[#059669]" /></div>}>
             <TacticalBoard key={sessionId} defaultVisibility={workspaceMode === 'coordinator' ? 'club' : 'private'} onExit={() => setActiveView(exitBoardView)} />
           </Suspense>

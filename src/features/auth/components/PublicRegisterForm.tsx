@@ -1,22 +1,18 @@
-import React, { useState } from 'react';
-import { ArrowRight, ChevronDown, Loader2 } from 'lucide-react';
-import { supabase } from '../../../services/supabase';
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, Building2, ChevronDown, Loader2 } from 'lucide-react';
 import {
   COACH_ROLE_OPTIONS,
   MAIN_CATEGORY_OPTIONS,
-  syncUserProfileFromAuthUser,
   type CoachRole,
   type MainCategory,
 } from '../../../services/userProfileService';
-import {
-  CURRENT_DPA_VERSION,
-  LEGAL_VERSION,
-  type LegalDocType,
-} from '../../legal/components/LegalModals';
+import type { LegalDocType } from '../../legal/components/LegalModals';
+import { registerCoachOrClubAccount } from '../services/registerAccountService';
 
 interface PublicRegisterFormProps {
   onOpenLegal: (tab: LegalDocType) => void;
   onSwitchToLogin: () => void;
+  initialCoachRole?: CoachRole;
 }
 
 const INPUT_CLS =
@@ -25,6 +21,7 @@ const INPUT_CLS =
 export const PublicRegisterForm: React.FC<PublicRegisterFormProps> = ({
   onOpenLegal,
   onSwitchToLogin,
+  initialCoachRole,
 }) => {
   const [form, setForm] = useState({
     email: '',
@@ -33,7 +30,7 @@ export const PublicRegisterForm: React.FC<PublicRegisterFormProps> = ({
     birthYear: '',
     clubName: '',
     province: '',
-    coachRole: 'primer_entrenador' as CoachRole,
+    coachRole: (initialCoachRole || 'primer_entrenador') as CoachRole,
     mainCategory: 'senior_regional' as MainCategory,
   });
   const [showOptional, setShowOptional] = useState(false);
@@ -43,59 +40,32 @@ export const PublicRegisterForm: React.FC<PublicRegisterFormProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (initialCoachRole) {
+      setForm(prev => ({ ...prev, coachRole: initialCoachRole }));
+    }
+  }, [initialCoachRole]);
+
   const setField = <K extends keyof typeof form>(key: K, val: (typeof form)[K]) =>
     setForm(prev => ({ ...prev, [key]: val }));
+
+  const isClubRole = form.coachRole === 'coordinador';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
-    if (!form.fullName.trim()) { setError('Introduce tu nombre y apellidos para completar el alta.'); return; }
-    if (form.password.length < 8) { setError('La contraseña debe tener al menos 8 caracteres.'); return; }
-    if (!acceptedLegal) { setError('Debes aceptar las Condiciones de Uso, Privacidad y el DPA Art. 28.'); return; }
-    if (!declaredClubAuth) { setError('Debes confirmar la autorización del club y el Art. 7 LOPDGDD.'); return; }
-
-    const parsedYear = form.birthYear.trim() ? Number(form.birthYear.trim()) : null;
-    if (parsedYear !== null && (!Number.isInteger(parsedYear) || parsedYear < 1940 || parsedYear > 2010)) {
-      setError('El año de nacimiento debe situarse entre 1940 y 2010.');
-      return;
-    }
-
     setLoading(true);
-    try {
-      const acceptedAt = new Date().toISOString();
-      const { data, error: signUpErr } = await supabase.auth.signUp({
-        email: form.email.trim(),
-        password: form.password,
-        options: {
-          emailRedirectTo: window.location.origin,
-          data: {
-            full_name: form.fullName.trim(),
-            birth_year: parsedYear,
-            club_name: form.clubName.trim(),
-            coach_role: form.coachRole,
-            main_category: form.mainCategory,
-            province: form.province.trim(),
-            accepted_terms_at: acceptedAt,
-            terms_version: LEGAL_VERSION,
-            club_authorization_declared: true,
-            minors_consent_declared: true,
-            dpa_version: CURRENT_DPA_VERSION,
-            dpa_accepted_at: acceptedAt,
-          },
-        },
-      });
-      if (signUpErr) { setError(signUpErr.message); return; }
-      if (data?.user && data?.session) {
-        await syncUserProfileFromAuthUser(data.user);
-      } else {
-        setNotice('Cuenta creada correctamente. Revisa tu correo electrónico para confirmar el acceso.');
-        setField('password', '');
-      }
-    } catch {
-      setError('Ocurrió un error inesperado al crear la cuenta.');
-    } finally {
-      setLoading(false);
+    const result = await registerCoachOrClubAccount({
+      ...form,
+      acceptedLegal,
+      declaredClubAuth,
+    });
+    setLoading(false);
+    if (result.error) setError(result.error);
+    if (result.notice) {
+      setNotice(result.notice);
+      setField('password', '');
     }
   };
 
@@ -119,27 +89,41 @@ export const PublicRegisterForm: React.FC<PublicRegisterFormProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div>
-          <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Rol técnico *</label>
+          <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Rol / Perfil *</label>
           <select value={form.coachRole} onChange={e => setField('coachRole', e.target.value as CoachRole)} className={INPUT_CLS}>
             {COACH_ROLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>
-        <div>
-          <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Categoría *</label>
-          <select value={form.mainCategory} onChange={e => setField('mainCategory', e.target.value as MainCategory)} className={INPUT_CLS}>
-            {MAIN_CATEGORY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-        </div>
+        {isClubRole ? (
+          <div>
+            <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Nombre del Club *</label>
+            <input type="text" required value={form.clubName} onChange={e => setField('clubName', e.target.value)} placeholder="Ej: C.D. Miramar" className={INPUT_CLS} />
+          </div>
+        ) : (
+          <div>
+            <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Categoría *</label>
+            <select value={form.mainCategory} onChange={e => setField('mainCategory', e.target.value as MainCategory)} className={INPUT_CLS}>
+              {MAIN_CATEGORY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
+        )}
       </div>
+
+      {isClubRole && (
+        <div className="flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11.5px] text-emerald-900 leading-snug">
+          <Building2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+          <span>Perfil de Club / Coordinación: acceso al Panel de Club para supervisar equipos, agenda y cuerpo técnico.</span>
+        </div>
+      )}
 
       <button type="button" onClick={() => setShowOptional(v => !v)} className="text-[11.5px] font-medium text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 cursor-pointer">
         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showOptional ? 'rotate-180' : ''}`} />
-        <span>Datos opcionales (club, provincia, año)</span>
+        <span>{isClubRole ? 'Datos opcionales (provincia, año)' : 'Datos opcionales (club, provincia, año)'}</span>
       </button>
 
       {showOptional && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-          <input type="text" value={form.clubName} onChange={e => setField('clubName', e.target.value)} placeholder="Ej: C.D. Miramar" className={INPUT_CLS} />
+        <div className={`grid grid-cols-1 ${isClubRole ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200`}>
+          {!isClubRole && <input type="text" value={form.clubName} onChange={e => setField('clubName', e.target.value)} placeholder="Ej: C.D. Miramar" className={INPUT_CLS} />}
           <input type="text" value={form.province} onChange={e => setField('province', e.target.value)} placeholder="Provincia" className={INPUT_CLS} />
           <input type="number" min={1940} max={2010} value={form.birthYear} onChange={e => setField('birthYear', e.target.value)} placeholder="Año nac." className={INPUT_CLS} />
         </div>
@@ -157,9 +141,7 @@ export const PublicRegisterForm: React.FC<PublicRegisterFormProps> = ({
         </label>
         <label className="flex items-start gap-2 text-[11px] text-slate-600 leading-snug cursor-pointer select-none">
           <input type="checkbox" checked={declaredClubAuth} onChange={e => setDeclaredClubAuth(e.target.checked)} className="mt-0.5 accent-[#059669] rounded cursor-pointer shrink-0" />
-          <span>
-            Declaro autorización del club para gestionar la plantilla y consentimiento parental (Art. 7 LOPDGDD) si hay menores de 14 años.
-          </span>
+          <span>Declaro autorización del club para gestionar la plantilla y consentimiento parental (Art. 7 LOPDGDD) si hay menores de 14 años.</span>
         </label>
       </div>
 

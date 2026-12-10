@@ -104,7 +104,7 @@ export function FloatingTimeline({
       </div>
 
       {/* Tira horizontal de fotogramas */}
-      <div className="flex items-center gap-2.5 overflow-x-auto custom-scrollbar py-1">
+      <div className="flex items-center gap-2.5 max-w-[92vw] overflow-x-auto [&::-webkit-scrollbar]:hidden py-1">
         {savedScenes.length === 0 ? (
           <div className="w-full py-6 px-4 rounded-lg bg-slate-50 border border-dashed border-slate-200 flex items-center justify-center gap-2.5 text-slate-500 text-xs">
             <Film className="w-4 h-4 text-[#059669] shrink-0" />

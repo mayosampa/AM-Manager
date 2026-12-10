@@ -78,22 +78,22 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
 
   return (
     <div
-      className="flex-1 min-h-0 min-w-0 h-full relative flex items-center justify-center bg-[#0f5132] p-0.5 sm:p-1 overflow-hidden select-none overscroll-none touch-none"
+      className="flex-1 min-h-0 min-w-0 w-full h-full relative flex items-center justify-center bg-[#0f5132] overflow-hidden p-1.5 sm:p-3 select-none overscroll-none touch-none"
       style={{ touchAction: 'none' }}
-      ref={containerRef}
     >
-      <div
-        ref={boardRef}
-        className={`relative bg-[#15803d] ring-2 ring-[#15803d] rounded-xs shadow-md touch-none shrink-0 ${boardState.currentTool === 'draw' ? 'cursor-crosshair' : ''}`}
-        style={{ width: pitchSize.width, height: pitchSize.height, touchAction: 'none' }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onDoubleClick={onDoubleClick}
-        onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
-        onDrop={handleDrop}
-      >
+      <div ref={containerRef} className="w-full h-full min-h-0 min-w-0 flex items-center justify-center">
+        <div
+          ref={boardRef}
+          className={`relative bg-[#15803d] ring-2 ring-[#15803d] rounded-xs shadow-md touch-none shrink-0 ${boardState.currentTool === 'draw' ? 'cursor-crosshair' : ''}`}
+          style={{ width: pitchSize.width, height: pitchSize.height, touchAction: 'none' }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onDoubleClick={onDoubleClick}
+          onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
+          onDrop={handleDrop}
+        >
         <SVGGlobals />
         <PitchLines pitchType={normalizePitchType(boardState.pitchType)} />
         <TacticalLanes overlayType={boardState.laneOverlay || 'none'} />
@@ -185,6 +185,7 @@ export function TacticalCanvas({ manager, pitchSize, containerRef, onEditToken }
             onScaleDelta={(delta) => manager.scaleSelectedToken(delta, selectedToken.id)}
           />
         )}
+        </div>
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { Check, Lock, ShieldCheck } from 'lucide-react';
 
 const INCLUDED_FREE = [
   '1 equipo completo (Fútbol 11 o Fútbol 7)',
+  'Espacio de Coordinación y Panel de Club para directores deportivos',
   'Pizarra táctica animada con exportación a vídeo .MP4 y PDF',
   'Planificador de sesiones semanales con control de asistencia',
   'Convocatorias enviadas por WhatsApp en 1 toque y acta en vivo',

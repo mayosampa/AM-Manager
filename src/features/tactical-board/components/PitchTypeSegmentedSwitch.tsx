@@ -21,24 +21,26 @@ export const PitchTypeSegmentedSwitch: React.FC<PitchTypeSegmentedSwitchProps> =
       <button
         type="button"
         onClick={() => onChange('full')}
-        className={`h-6 ${compact ? 'px-2 text-[10.5px]' : 'px-2.5 text-[11px]'} rounded font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+        className={`h-6 ${compact ? 'px-1.5 sm:px-2 text-[10.5px]' : 'px-2.5 text-[11px]'} rounded font-semibold transition-colors cursor-pointer whitespace-nowrap ${
           value === 'full'
             ? 'bg-white text-[#059669] shadow-xs border border-emerald-200/70'
             : 'text-slate-600 hover:text-slate-900'
         }`}
       >
-        Campo Completo
+        <span className={compact ? 'sm:hidden' : 'hidden'}>Completo</span>
+        <span className={compact ? 'hidden sm:inline' : ''}>Campo Completo</span>
       </button>
       <button
         type="button"
         onClick={() => onChange('half')}
-        className={`h-6 ${compact ? 'px-2 text-[10.5px]' : 'px-2.5 text-[11px]'} rounded font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+        className={`h-6 ${compact ? 'px-1.5 sm:px-2 text-[10.5px]' : 'px-2.5 text-[11px]'} rounded font-semibold transition-colors cursor-pointer whitespace-nowrap ${
           value === 'half'
             ? 'bg-white text-[#059669] shadow-xs border border-emerald-200/70'
             : 'text-slate-600 hover:text-slate-900'
         }`}
       >
-        Medio Campo
+        <span className={compact ? 'sm:hidden' : 'hidden'}>Medio</span>
+        <span className={compact ? 'hidden sm:inline' : ''}>Medio Campo</span>
       </button>
     </div>
   );

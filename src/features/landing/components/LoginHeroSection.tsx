@@ -1,5 +1,6 @@
 import React from 'react';
-import { CheckCircle2, Download, Laptop, Smartphone, Tablet } from 'lucide-react';
+import { ArrowDownRight, Building2, CheckCircle2, ClipboardList, Download, Laptop, Smartphone, Tablet } from 'lucide-react';
+import type { CoachRole } from '../../../services/userProfileService';
 import { AmWatermark } from '../../../shared/ui/AmWatermark';
 import type { LegalDocType } from '../../legal/components/LegalModals';
 import { PublicAuthCard, type PublicAuthTab } from '../../auth/components/PublicAuthCard';
@@ -11,6 +12,7 @@ interface LoginHeroSectionProps {
   emailInputRef: React.RefObject<HTMLInputElement | null>;
   isInstalled: boolean;
   onClickInstallApp: () => void;
+  initialRegisterRole?: CoachRole;
 }
 
 export const LoginHeroSection: React.FC<LoginHeroSectionProps> = ({
@@ -20,6 +22,7 @@ export const LoginHeroSection: React.FC<LoginHeroSectionProps> = ({
   emailInputRef,
   isInstalled,
   onClickInstallApp,
+  initialRegisterRole,
 }) => {
   return (
     <section className="relative bg-[#F8FAFC] border-b border-slate-200 pt-24 pb-12 sm:pt-28 sm:pb-16 overflow-hidden">
@@ -31,16 +34,50 @@ export const LoginHeroSection: React.FC<LoginHeroSectionProps> = ({
         <div className="lg:col-span-7 space-y-5">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold uppercase tracking-wider">
             <span className="w-2 h-2 rounded-full bg-[#059669]" />
-            <span>Gestión deportiva para entrenadores y clubes</span>
+            <span>Entrenadores y Coordinación de Clubes</span>
           </div>
 
           <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold text-slate-900 tracking-tight leading-[1.09]">
-            Prepara tus entrenamientos, dirige el partido en directo y obtén tus estadísticas al instante.
+            Prepara tus entrenamientos, dirige el partido en directo y coordina todo tu club.
           </h1>
 
           <p className="text-[15px] sm:text-[16px] text-slate-600 leading-relaxed max-w-2xl">
-            Diseña tareas en la pizarra táctica, organiza tus sesiones semanales y tu biblioteca, apunta en vivo lo que pasa en el campo desde el banquillo y deja que AM Manager calcule automáticamente el rendimiento de tu plantilla.
+            Diseña tareas en la pizarra táctica, organiza sesiones, apunta en vivo el partido y obtén el rendimiento automático de tu plantilla, o activa el <strong>Panel de Club</strong> para coordinar todos los equipos de tu entidad desde un mismo sitio.
           </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <a
+              href="#flujo-principal"
+              className="group bg-white border border-slate-200 hover:border-[#059669] rounded-xl p-3.5 transition-colors flex items-start justify-between gap-2.5 shadow-xs"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#059669] shrink-0">
+                  <ClipboardList className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-bold text-slate-900">Espacio Entrenador</div>
+                  <div className="text-[11.5px] text-slate-600 leading-snug">Pizarra, sesiones, directo y rendimiento /90&apos;.</div>
+                </div>
+              </div>
+              <ArrowDownRight className="w-4 h-4 text-slate-400 group-hover:text-[#059669] shrink-0 mt-0.5" />
+            </a>
+
+            <a
+              href="#coordinacion-club"
+              className="group bg-white border border-emerald-200 hover:border-[#059669] rounded-xl p-3.5 transition-colors flex items-start justify-between gap-2.5 shadow-xs"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-[#059669] text-white flex items-center justify-center shrink-0">
+                  <Building2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[13px] font-bold text-slate-900">Coordinación de Club</div>
+                  <div className="text-[11.5px] text-slate-600 leading-snug">Control multi-equipo, agenda del club y biblioteca común.</div>
+                </div>
+              </div>
+              <ArrowDownRight className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+            </a>
+          </div>
 
           <div
             id="instalar-app"
@@ -93,6 +130,7 @@ export const LoginHeroSection: React.FC<LoginHeroSectionProps> = ({
             onChangeTab={onChangeAuthTab}
             onOpenLegal={onOpenLegal}
             emailInputRef={emailInputRef}
+            initialRegisterRole={initialRegisterRole}
           />
         </div>
       </div>

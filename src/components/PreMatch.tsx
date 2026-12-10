@@ -5,6 +5,7 @@ import { useTeam } from '../context/TeamContext';
 import { db } from '../services/db';
 import { sanitizeImageSrc } from '../shared/utils/urlSanitizer';
 import { isActiveRoster } from '../features/squad/domain/availability';
+import { resolveCallUpLabels, sanitizePlayerList } from '../features/match/domain/matchSanitizer';
 import { downloadCallUpPdf } from '../features/squad/services/callUpPdf';
 import { calculateTeamDiscipline } from '../features/discipline/domain/disciplineCalculator';
 import { PreMatchDisciplineBanner } from '../features/discipline/components/PreMatchDisciplineBanner';
@@ -28,7 +29,11 @@ export function PreMatch({ basePlayers, upcomingMatch, isAdHoc, onCancel, onStar
   const crestUrl = sanitizeImageSrc(activeTeam?.crestUrl || teamSettings?.crestUrl) || undefined;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [matches, setMatches] = useState<MatchRecord[]>([]);
-  const [waTemplate, setWaTemplate] = useState(activeTeam?.whatsappTemplate || DEFAULT_TEMPLATE);
+  const [waTemplate, setWaTemplate] = useState(() =>
+    typeof activeTeam?.whatsappTemplate === 'string' && activeTeam.whatsappTemplate.trim()
+      ? activeTeam.whatsappTemplate
+      : DEFAULT_TEMPLATE
+  );
   const [isEditingWa, setIsEditingWa] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -36,13 +41,21 @@ export function PreMatch({ basePlayers, upcomingMatch, isAdHoc, onCancel, onStar
 
   useEffect(() => {
     if (!activeTeam?.id) return;
-    db.getMatches(activeTeam.id).then(list => setMatches(list || [])).catch(() => setMatches([]));
+    db.getMatches(activeTeam.id).then(list => setMatches(Array.isArray(list) ? list : [])).catch(() => setMatches([]));
   }, [activeTeam?.id]);
 
+  const safeBasePlayers = useMemo(
+    () => sanitizePlayerList(basePlayers, Array.isArray(activeTeam?.players) ? activeTeam.players : basePlayers),
+    [basePlayers, activeTeam?.players]
+  );
+
   const eligibleRosterPlayers = useMemo(() => {
-    if (!activeTeam) return basePlayers;
-    return (activeTeam.players || []).filter(p => Boolean(p) && isActiveRoster(p) && p.status !== 'injured' && p.status !== 'unavailable');
-  }, [activeTeam, basePlayers]);
+    if (!activeTeam || !Array.isArray(activeTeam.players)) return safeBasePlayers;
+    return sanitizePlayerList(
+      activeTeam.players.filter(p => Boolean(p && p.id) && isActiveRoster(p) && p.status !== 'injured' && p.status !== 'unavailable'),
+      activeTeam.players
+    );
+  }, [activeTeam, safeBasePlayers]);
 
   const disciplineMap = useMemo(
     () => calculateTeamDiscipline(eligibleRosterPlayers, matches, teamSettings?.disciplineRules),
@@ -63,11 +76,15 @@ export function PreMatch({ basePlayers, upcomingMatch, isAdHoc, onCancel, onStar
     const suspendedIds = new Set<string>(suspendedList.map(s => s.player.id));
     const callableIds = new Set<string>(eligibleRosterPlayers.filter(p => !suspendedIds.has(p.id)).map(p => p.id));
     let callupIds: string[] = [];
-    if (!isAdHoc && upcomingMatch && Array.isArray(upcomingMatch.calledUpPlayers)) callupIds = upcomingMatch.calledUpPlayers;
-    else if (isAdHoc && Array.isArray(activeTeam?.activeCallUp) && activeTeam.activeCallUp.length > 0) callupIds = activeTeam.activeCallUp;
-    else callupIds = Array.from(callableIds);
+    if (!isAdHoc && upcomingMatch && Array.isArray(upcomingMatch.calledUpPlayers)) {
+      callupIds = upcomingMatch.calledUpPlayers.filter((id: unknown): id is string => typeof id === 'string');
+    } else if (isAdHoc && Array.isArray(activeTeam?.activeCallUp) && activeTeam.activeCallUp.length > 0) {
+      callupIds = activeTeam.activeCallUp.filter((id: unknown): id is string => typeof id === 'string');
+    } else {
+      callupIds = Array.from(callableIds);
+    }
     setSelectedIds(new Set(callupIds.filter(id => callableIds.has(id))));
-  }, [isAdHoc, upcomingMatch?.planKey, upcomingMatch?.date, activeTeam?.id, eligibleRosterPlayers, suspendedList]);
+  }, [isAdHoc, upcomingMatch?.planKey, upcomingMatch?.date, activeTeam?.id, activeTeam?.activeCallUp, eligibleRosterPlayers, suspendedList]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
@@ -76,6 +93,7 @@ export function PreMatch({ basePlayers, upcomingMatch, isAdHoc, onCancel, onStar
   }, [onCancel]);
 
   const togglePlayer = (player: Player) => {
+    if (!player?.id) return;
     const disc = disciplineMap[player.id];
     const isSuspended = Boolean(player.isSuspended) || disc?.status === 'sancionado';
     if (isSuspended && !selectedIds.has(player.id)) {
@@ -92,22 +110,27 @@ export function PreMatch({ basePlayers, upcomingMatch, isAdHoc, onCancel, onStar
     });
   };
 
-  const rival = upcomingMatch?.opponent || upcomingMatch?.matchDetails?.opponent || 'Rival';
-  const rawDate = upcomingMatch?.dateString || upcomingMatch?.date || 'Por determinar';
-  const fecha = rawDate !== 'Por determinar' && rawDate.includes('-') ? rawDate.split('-').reverse().join('/') : rawDate;
-  const hora = upcomingMatch?.time || upcomingMatch?.matchDetails?.time || 'Por determinar';
-  const campo = upcomingMatch?.location || upcomingMatch?.matchDetails?.location || 'Por determinar';
+  const { rival, fecha, hora, campo } = resolveCallUpLabels(upcomingMatch, teamSettings?.homeStadium);
 
   const finalWaText = useMemo(() => {
-    const calledUp = eligibleRosterPlayers.filter(p => selectedIds.has(p.id)).map((p, i) => `${i + 1}. ${p.name} (${p.number || '-'})`).join('\n');
-    return waTemplate.replace('{{rival}}', rival).replace('{{fecha}}', fecha).replace('{{hora}}', hora).replace('{{campo}}', campo).replace('{{convocados}}', calledUp || 'Ninguno seleccionado');
+    const safeTpl = typeof waTemplate === 'string' ? waTemplate : DEFAULT_TEMPLATE;
+    const calledUp = eligibleRosterPlayers
+      .filter(p => selectedIds.has(p.id))
+      .map((p, i) => `${i + 1}. ${p.name || 'Jugador'} (${p.number ?? '-'})`)
+      .join('\n');
+    return safeTpl
+      .replace('{{rival}}', rival)
+      .replace('{{fecha}}', fecha)
+      .replace('{{hora}}', hora)
+      .replace('{{campo}}', campo)
+      .replace('{{convocados}}', calledUp || 'Ninguno seleccionado');
   }, [eligibleRosterPlayers, selectedIds, waTemplate, rival, fecha, hora, campo]);
 
   const handlePdf = async () => {
     setIsGeneratingPdf(true);
     try {
-      const unavailableCount = basePlayers.filter(
-        p => p && p.isActive !== false && (Boolean(p.isSuspended) || disciplineMap[p.id]?.status === 'sancionado' || p.status !== 'available')
+      const unavailableCount = safeBasePlayers.filter(
+        p => p.isActive !== false && (Boolean(p.isSuspended) || disciplineMap[p.id]?.status === 'sancionado' || p.status !== 'available')
       ).length;
       await downloadCallUpPdf({
         teamName: activeTeam?.name || 'Equipo', crestUrl, rival, fecha, hora, campo,

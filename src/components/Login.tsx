@@ -6,8 +6,10 @@ import { usePwaInstall } from '../hooks/usePwaInstall';
 import { PwaInstallModal } from '../features/pwa/components/PwaInstallModal';
 import { LoginHeroSection } from '../features/landing/components/LoginHeroSection';
 import { LandingCoreWorkflowPreview } from '../features/landing/components/LandingCoreWorkflowPreview';
+import { LandingClubCoordinationSection } from '../features/landing/components/LandingClubCoordinationSection';
 import { LandingAllModulesGuide } from '../features/landing/components/LandingAllModulesGuide';
 import type { PublicAuthTab } from '../features/auth/components/PublicAuthCard';
+import type { CoachRole } from '../services/userProfileService';
 
 export interface LoginProps {
   initialAuthMode?: PublicAuthTab;
@@ -18,12 +20,14 @@ export interface LoginProps {
 
 const TOP_NAV_LINKS = [
   { href: '#flujo-principal', label: 'Flujo Principal' },
+  { href: '#coordinacion-club', label: 'Coordinación de Club' },
   { href: '#todos-los-apartados', label: 'Todos los Apartados' },
   { href: '#instalar-app', label: 'Instalar App' },
 ];
 
 export function Login({ initialAuthMode = 'login', onAuthModeChange }: LoginProps) {
   const [authTab, setAuthTab] = useState<PublicAuthTab>(initialAuthMode);
+  const [initialRegisterRole, setInitialRegisterRole] = useState<CoachRole | undefined>(undefined);
   const [legalTab, setLegalTab] = useState<LegalDocType | null>(null);
   const [showPwaModal, setShowPwaModal] = useState(false);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
@@ -38,11 +42,16 @@ export function Login({ initialAuthMode = 'login', onAuthModeChange }: LoginProp
     onAuthModeChange?.(next);
   };
 
-  const focusAuthCard = (tab: PublicAuthTab = 'login') => {
+  const focusAuthCard = (tab: PublicAuthTab = 'login', role?: CoachRole) => {
+    setInitialRegisterRole(role);
     handleChangeTab(tab);
     const el = document.getElementById('acceso');
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     setTimeout(() => emailInputRef.current?.focus(), 260);
+  };
+
+  const focusClubRegister = () => {
+    focusAuthCard('register', 'coordinador');
   };
 
   const handleClickInstallApp = async () => {
@@ -91,8 +100,10 @@ export function Login({ initialAuthMode = 'login', onAuthModeChange }: LoginProp
           emailInputRef={emailInputRef}
           isInstalled={isInstalled}
           onClickInstallApp={() => void handleClickInstallApp()}
+          initialRegisterRole={initialRegisterRole}
         />
         <LandingCoreWorkflowPreview />
+        <LandingClubCoordinationSection onSelectClubRegister={focusClubRegister} />
         <LandingAllModulesGuide onFocusAccess={() => focusAuthCard('register')} />
       </main>
 

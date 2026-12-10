@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Loader2 } from 'lucide-react';
-import { supabase } from '../services/supabase';
+import { ArrowLeft, ArrowRight, Building2, Loader2 } from 'lucide-react';
 import {
-  COACH_ROLE_OPTIONS, CoachRole, MAIN_CATEGORY_OPTIONS, MainCategory, syncUserProfileFromAuthUser,
+  COACH_ROLE_OPTIONS, CoachRole, MAIN_CATEGORY_OPTIONS, MainCategory,
 } from '../services/userProfileService';
 import { AmBrandLogo } from '../shared/ui/AmBrandLogo';
 import { AmWatermark } from '../shared/ui/AmWatermark';
 import { RegisterValueSidebar } from '../features/auth/components/RegisterValueSidebar';
-import { CURRENT_DPA_VERSION, LEGAL_VERSION, LegalDocType, LegalModals } from '../features/legal/components/LegalModals';
+import { registerCoachOrClubAccount } from '../features/auth/services/registerAccountService';
+import { LegalDocType, LegalModals } from '../features/legal/components/LegalModals';
 import { CookieConsentBanner } from '../features/legal/components/CookieConsentBanner';
 
 export interface RegisterPageProps {
@@ -33,48 +33,19 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
   const setField = <K extends keyof typeof form>(key: K, val: (typeof form)[K]) =>
     setForm(prev => ({ ...prev, [key]: val }));
 
+  const isClubRole = form.coachRole === 'coordinador';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
-    if (!form.fullName.trim()) { setError('Introduce tu nombre y apellidos para completar el alta.'); return; }
-    if (form.password.length < 8) { setError('La contraseña debe tener al menos 8 caracteres.'); return; }
-    if (!acceptedLegal) { setError('Debes aceptar las Condiciones de Uso, la Política de Privacidad y el Contrato de Encargo (DPA).'); return; }
-    if (!declaredClubAuth) { setError('Debes confirmar la autorización del club y cumplimiento del Art. 7 LOPDGDD sobre menores.'); return; }
-
-    const parsedYear = form.birthYear.trim() ? Number(form.birthYear.trim()) : null;
-    if (parsedYear !== null && (!Number.isInteger(parsedYear) || parsedYear < 1940 || parsedYear > 2010)) {
-      setError('El año de nacimiento debe situarse entre 1940 y 2010.');
-      return;
-    }
-
     setLoading(true);
-    try {
-      const acceptedAt = new Date().toISOString();
-      const { data, error: signUpErr } = await supabase.auth.signUp({
-        email: form.email.trim(), password: form.password,
-        options: {
-          emailRedirectTo: window.location.origin,
-          data: {
-            full_name: form.fullName.trim(), birth_year: parsedYear, club_name: form.clubName.trim(),
-            coach_role: form.coachRole, main_category: form.mainCategory, province: form.province.trim(),
-            accepted_terms_at: acceptedAt, terms_version: LEGAL_VERSION,
-            club_authorization_declared: true, minors_consent_declared: true,
-            dpa_version: CURRENT_DPA_VERSION, dpa_accepted_at: acceptedAt,
-          },
-        },
-      });
-      if (signUpErr) { setError(signUpErr.message); return; }
-      if (data?.user && data?.session) {
-        await syncUserProfileFromAuthUser(data.user);
-      } else {
-        setNotice('Cuenta creada correctamente. Revisa tu correo electrónico para confirmar el acceso.');
-        setField('password', '');
-      }
-    } catch {
-      setError('Ocurrió un error inesperado al crear la cuenta.');
-    } finally {
-      setLoading(false);
+    const result = await registerCoachOrClubAccount({ ...form, acceptedLegal, declaredClubAuth });
+    setLoading(false);
+    if (result.error) setError(result.error);
+    if (result.notice) {
+      setNotice(result.notice);
+      setField('password', '');
     }
   };
 
@@ -102,7 +73,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
       <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 pb-20">
         <div className="mb-6 space-y-1.5">
           <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-            Alta de cuenta de entrenador
+            Alta de cuenta · Entrenador o Club
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Crea tu cuenta gratuita en AM Manager</h1>
         </div>
@@ -124,15 +95,24 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBackToLanding, onG
             </div>
 
             <div className="space-y-3.5">
-              <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-2">Bloque B · Perfil del Entrenador</div>
+              <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 pb-2">Bloque B · Perfil Técnico o de Club</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Nombre y Apellidos *</label><input type="text" value={form.fullName} onChange={e => setField('fullName', e.target.value)} required placeholder="Ej: Carlos Mendoza" className={FIELD_CLS} /></div>
                 <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Año de nacimiento (opc.)</label><input type="number" min={1940} max={2010} value={form.birthYear} onChange={e => setField('birthYear', e.target.value)} placeholder="Ej: 1992" className={FIELD_CLS} /></div>
-                <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Club actual (opc.)</label><input type="text" value={form.clubName} onChange={e => setField('clubName', e.target.value)} placeholder="Ej: C.D. Miramar (o Sin equipo)" className={FIELD_CLS} /></div>
+                <div>
+                  <label className="block text-[12px] font-semibold text-slate-700 mb-1">{isClubRole ? 'Nombre del Club *' : 'Club actual (opc.)'}</label>
+                  <input type="text" required={isClubRole} value={form.clubName} onChange={e => setField('clubName', e.target.value)} placeholder="Ej: C.D. Miramar (o Sin equipo)" className={FIELD_CLS} />
+                </div>
                 <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Provincia (opc.)</label><input type="text" value={form.province} onChange={e => setField('province', e.target.value)} placeholder="Ej: Sevilla" className={FIELD_CLS} /></div>
-                <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Rol en el cuerpo técnico *</label><select value={form.coachRole} onChange={e => setField('coachRole', e.target.value as CoachRole)} className={FIELD_CLS}>{COACH_ROLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
+                <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Rol / Perfil *</label><select value={form.coachRole} onChange={e => setField('coachRole', e.target.value as CoachRole)} className={FIELD_CLS}>{COACH_ROLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
                 <div><label className="block text-[12px] font-semibold text-slate-700 mb-1">Categoría principal *</label><select value={form.mainCategory} onChange={e => setField('mainCategory', e.target.value as MainCategory)} className={FIELD_CLS}>{MAIN_CATEGORY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
               </div>
+              {isClubRole && (
+                <div className="flex items-start gap-2 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-[12px] text-emerald-900 leading-snug">
+                  <Building2 className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" />
+                  <span>Perfil de Club / Coordinación: acceso al Panel de Club para supervisar equipos, agenda del fin de semana y cuerpo técnico.</span>
+                </div>
+              )}
             </div>
 
             <div className="space-y-3 pt-1">
