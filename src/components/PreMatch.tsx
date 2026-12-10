@@ -106,7 +106,15 @@ export function PreMatch({ basePlayers, upcomingMatch, isAdHoc, onCancel, onStar
   const handlePdf = async () => {
     setIsGeneratingPdf(true);
     try {
-      await downloadCallUpPdf({ teamName: activeTeam?.name || 'Equipo', crestUrl, rival, fecha, hora, campo, players: eligibleRosterPlayers.filter(p => selectedIds.has(p.id)) });
+      const unavailableCount = basePlayers.filter(
+        p => p && p.isActive !== false && (Boolean(p.isSuspended) || disciplineMap[p.id]?.status === 'sancionado' || p.status !== 'available')
+      ).length;
+      await downloadCallUpPdf({
+        teamName: activeTeam?.name || 'Equipo', crestUrl, rival, fecha, hora, campo,
+        players: eligibleRosterPlayers.filter(p => selectedIds.has(p.id)),
+        unavailableCount,
+        warnedPlayerIds: warnedList.map(w => w.player.id),
+      });
     } finally { setIsGeneratingPdf(false); }
   };
 

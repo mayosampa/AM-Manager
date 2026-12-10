@@ -12,8 +12,10 @@ import {
   drawPdfContinuationHeader,
   drawPdfFooter,
   drawPdfHeader,
+  drawPdfKpiStrip,
   preparePdfHeaderAssets,
   sanitizePdfText,
+  type PdfKpiItem,
 } from '../../../services/pdfHeaderHelper';
 import { PDF_COLORS, PDF_FOOTER_SPACE } from '../../../services/pdfTheme';
 import { cacheService } from '../../../services/cacheService';
@@ -118,14 +120,23 @@ export async function exportBoardToPDF(
   const cachedTeamName = cacheService.get<Team[]>('teams', [])[0]?.name || 'Equipo';
   const assets = await preparePdfHeaderAssets(undefined, cachedTeamName);
 
-  const contentTop = drawPdfHeader(pdf, {
+  const headerBottom = drawPdfHeader(pdf, {
     teamName: cachedTeamName,
     teamShield: assets.teamShield,
     amLogoDataUrl: assets.amLogoDataUrl,
     reportTitle: `FICHA DE EJERCICIO · ${title}`,
     subtitle: metaParts.length > 0 ? metaParts.join(' · ') : 'Ficha Técnica de Ejercicio Táctico',
-    heightMm: 26,
+    heightMm: 24,
   });
+
+  const playerTokensCount = (opts.tokens || []).filter(t => t.type === 'player').length;
+  const kpis: PdfKpiItem[] = [
+    ...(category ? [{ label: 'Categoría', value: category, tone: 'emerald' as const }] : []),
+    ...(duration ? [{ label: 'Duración', value: duration, tone: 'blue' as const }] : []),
+    ...(playerTokensCount > 0 ? [{ label: 'Jugadores en Pizarra', value: String(playerTokensCount), tone: 'neutral' as const }] : []),
+    ...(modality ? [{ label: 'Formato', value: modality, tone: 'neutral' as const }] : []),
+  ];
+  const contentTop = kpis.length > 0 ? drawPdfKpiStrip(pdf, headerBottom, kpis) : headerBottom;
 
   const contentH = PAGE_H - contentTop - PDF_FOOTER_SPACE;
   const imgAspect = img.width / img.height;
@@ -344,14 +355,25 @@ export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> 
   const cachedTeamName = cacheService.get<Team[]>('teams', [])[0]?.name || 'AM Manager';
   const assets = await preparePdfHeaderAssets(undefined, cachedTeamName);
 
-  const contentTop = drawPdfHeader(pdf, {
+  const headerBottom = drawPdfHeader(pdf, {
     teamName: cachedTeamName,
     teamShield: assets.teamShield,
     amLogoDataUrl: assets.amLogoDataUrl,
     reportTitle: `FICHA DE EJERCICIO · ${title}`,
     subtitle: metaParts.join(' · '),
-    heightMm: 26,
+    heightMm: 24,
   });
+
+  const exPlayerTokens = (firstState?.tokens || []).filter(t => t.type === 'player').length;
+  const playersKpi = exercise.playersCount || (exPlayerTokens > 0 ? String(exPlayerTokens) : '');
+  const spaceOrFormat = [exercise.dimensions, formatLabel !== 'Universal' ? formatLabel : ''].filter(Boolean).join(' · ');
+  const kpis: PdfKpiItem[] = [
+    ...(category ? [{ label: 'Categoría', value: category, tone: 'emerald' as const }] : []),
+    ...(duration ? [{ label: 'Duración', value: `${duration} min`, tone: 'blue' as const }] : []),
+    ...(playersKpi ? [{ label: 'Jugadores', value: playersKpi, tone: 'neutral' as const }] : []),
+    ...(spaceOrFormat ? [{ label: 'Espacio / Formato', value: spaceOrFormat, tone: 'neutral' as const }] : []),
+  ];
+  const contentTop = kpis.length > 0 ? drawPdfKpiStrip(pdf, headerBottom, kpis) : headerBottom;
 
   const contentH = PAGE_H - contentTop - PDF_FOOTER_SPACE;
   const imgAspect = renderW / renderH;
@@ -429,7 +451,21 @@ export async function exportExerciseToPDF(exercise: ExerciseDTO): Promise<void> 
     const maxBottomY = notesY + notesCardH - 4.5;
 
     for (let i = 0; i < wrappedLines.length; i++) {
-      if (cursorY + lineHeight > maxBottomY) break;
+      if (cursorY + lineHeight > maxBottomY) {
+        pdf.addPage('a4', 'landscape');
+        const fullBoxY = drawPdfContinuationHeader(pdf, `${title} - Consignas y Desarrollo`, cachedTeamName);
+        const fullBoxH = PAGE_H - fullBoxY - PDF_FOOTER_SPACE;
+        pdf.setFillColor(...PDF_COLORS.SLATE_50);
+        pdf.setDrawColor(...PDF_COLORS.SLATE_200);
+        pdf.roundedRect(MARGIN, fullBoxY, PAGE_W - MARGIN * 2, fullBoxH, 2.5, 2.5, 'FD');
+
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(9.5);
+        pdf.setTextColor(...PDF_COLORS.SLATE_700);
+        const wideLines = pdf.splitTextToSize(wrappedLines.slice(i).join(' '), PAGE_W - MARGIN * 2 - 12);
+        pdf.text(wideLines, MARGIN + 6, fullBoxY + 8);
+        break;
+      }
       const line = wrappedLines[i];
       if (/^(•|-|\*)?\s*[A-ZÁÉÍÓÚÑ0-9\s/]{3,28}:/.test(line.trim())) {
         pdf.setFont('helvetica', 'bold');

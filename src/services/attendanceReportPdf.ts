@@ -8,15 +8,20 @@ import {
   drawPdfContinuationHeader,
   drawPdfFooter,
   drawPdfHeader,
+  drawPdfKpiStrip,
+  drawPdfStatusPill,
+  drawSectionBanner,
+  hideCellTextForPill,
   preparePdfHeaderAssets,
+  type PdfKpiItem,
 } from './pdfHeaderHelper';
 import {
-  PDF_COLORS,
   PDF_FOOTER_SPACE,
   PDF_MARGIN_X,
-  getPrimaryTableStyles,
-  sanitizePdfRow,
-  sanitizePdfRows,
+  getCompactTableStyles,
+  pruneEmptyColumns,
+  type PdfPillTone,
+  type PrunableColumnDef,
 } from './pdfTheme';
 
 export type AttendanceReportMode = 'weekly' | 'monthly' | 'general';
@@ -212,85 +217,136 @@ export async function exportAttendanceReportPdf(
   const autoTable = (autoTableModule as any).default || autoTableModule;
 
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
   const modeTitle = reportData.mode === 'weekly' ? 'SEMANAL' : reportData.mode === 'monthly' ? 'MENSUAL' : 'GENERAL DE TEMPORADA';
 
-  const startY = drawPdfHeader(doc, {
+  let y = drawPdfHeader(doc, {
     teamName: activeTeamName,
     teamShield: assets.teamShield,
     amLogoDataUrl: assets.amLogoDataUrl,
-    reportTitle: `INFORME DE ASISTENCIA - ${modeTitle}`,
-    subtitle: `Periodo: ${reportData.dateRangeLabel} · Sesiones: ${reportData.totalEvaluatedSessions} · Asistencia Media: ${reportData.averageAttendancePercentage}% · Plenos (100%): ${reportData.perfectAttendanceCount}`,
+    reportTitle: `INFORME DE ASISTENCIA · ${modeTitle}`,
+    subtitle: `Registro de sesiones y asistencia de plantilla`,
+    heightMm: 25,
   });
 
-  const tableHeaders: string[] = ['Dorsal', 'Jugador', 'Posición', 'Asistencias', 'Faltas', '% Asist.'];
-  const includeDateCols = reportData.evaluatedDates.length > 0 && reportData.evaluatedDates.length <= 14;
-  if (includeDateCols) {
-    for (const d of reportData.evaluatedDates) {
-      tableHeaders.push(`${d.dayOfWeek} ${d.dayNumber}`);
-    }
-  }
+  const avgPct = reportData.averageAttendancePercentage;
+  const kpis: PdfKpiItem[] = [
+    { label: 'Sesiones Evaluadas', value: String(reportData.totalEvaluatedSessions), tone: 'neutral' },
+    { label: '% Asistencia Media', value: `${avgPct}%`, tone: avgPct >= 80 ? 'emerald' : avgPct >= 50 ? 'amber' : 'rose' },
+    { label: '100% Asistencia', value: `${reportData.perfectAttendanceCount} jug.`, tone: 'emerald' },
+    { label: 'Periodo Analizado', value: reportData.dateRangeLabel, tone: 'blue' },
+  ];
+  y = drawPdfKpiStrip(doc, y, kpis);
 
-  const tableRows = reportData.playerRecords.map(rec => {
+  y = drawSectionBanner(doc, y, 'Desglose de Asistencia por Jugador', pageW, PDF_MARGIN_X, {
+    rightText: `${reportData.playerRecords.length} jugadores`,
+    variant: 'emerald',
+    minContentAfterMm: 22,
+    continuationTitle: `INFORME DE ASISTENCIA (${reportData.dateRangeLabel})`,
+    teamName: activeTeamName,
+  });
+
+  const includeDateCols = reportData.evaluatedDates.length > 0 && reportData.evaluatedDates.length <= 14;
+  const hasAnyReinforcement = reportData.playerRecords.some(rec =>
+    Boolean(rec.player.originOrLicense && /juvenil|\bjuv\b|filial/i.test(rec.player.originOrLicense))
+  );
+
+  const columns: PrunableColumnDef[] = [
+    { key: 'number', header: 'Dor.', width: 13, halign: 'center', fontStyle: 'bold' },
+    { key: 'name', header: 'Jugador', halign: 'left', fontStyle: 'bold' },
+    { key: 'position', header: 'Pos.', width: 18, halign: 'center' },
+    { key: 'license', header: 'Ficha', width: 22, halign: 'center' },
+    { key: 'attended', header: 'Asist.', width: 18, halign: 'center' },
+    { key: 'absent', header: 'Faltas', width: 15, halign: 'center' },
+    { key: 'pct', header: '% Asist.', width: 21, halign: 'center' },
+    ...(includeDateCols
+      ? reportData.evaluatedDates.map(d => ({
+          key: `date_${d.dateString}`,
+          header: `${d.dayOfWeek} ${d.dayNumber}`,
+          width: 11.5,
+          halign: 'center' as const,
+        }))
+      : []),
+  ];
+
+  const rawRows = reportData.playerRecords.map(rec => {
+    const isJuv = Boolean(rec.player.originOrLicense && /juvenil|\bjuv\b|filial/i.test(rec.player.originOrLicense));
     const row: Array<string | number> = [
       rec.player.number !== undefined ? `#${rec.player.number}` : '-',
       rec.player.name,
-      rec.player.position || 'Jugador',
+      rec.player.position || '-',
+      hasAnyReinforcement && isJuv ? 'Refuerzo' : '-',
       `${rec.presentCount} / ${rec.totalSessions}`,
       String(rec.absentCount),
       `${rec.attendancePercentage}%`,
     ];
-
     if (includeDateCols) {
       for (const d of reportData.evaluatedDates) {
         const sessionDetail = rec.sessionDatesDetail.find(s => s.dateString === d.dateString);
         row.push(sessionDetail?.status === 'present' ? 'SI' : 'NO');
       }
     }
-
     return row;
   });
 
-  const baseStyles = getPrimaryTableStyles({ fontSize: 8, cellPadding: 2.2 });
+  const pruned = pruneEmptyColumns(columns, rawRows, {
+    alwaysKeep: ['number', 'name', 'attended', 'absent', 'pct'],
+    tableWidthMm: pageW - PDF_MARGIN_X * 2,
+  });
+
+  const nameColIdx = pruned.columnIndexByKey.name ?? 1;
+  const licenseColIdx = pruned.columnIndexByKey.license;
+  const pctColIdx = pruned.columnIndexByKey.pct;
+  const dateColIndices = new Set<number>(
+    includeDateCols
+      ? reportData.evaluatedDates
+          .map(d => pruned.columnIndexByKey[`date_${d.dateString}`])
+          .filter(i => i !== undefined)
+      : []
+  );
 
   autoTable(doc, {
-    startY,
-    margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, top: 18, bottom: PDF_FOOTER_SPACE },
-    head: [sanitizePdfRow(tableHeaders)],
-    body: sanitizePdfRows(tableRows),
-    ...baseStyles,
-    headStyles: {
-      ...baseStyles.headStyles,
-      halign: 'center',
-    },
+    startY: y,
+    margin: { left: PDF_MARGIN_X, right: PDF_MARGIN_X, top: 16, bottom: PDF_FOOTER_SPACE },
+    showHead: 'everyPage',
+    ...getCompactTableStyles({ fontSize: 7.7, headFontSize: 7.4, cellPadding: { top: 1.5, right: 1.8, bottom: 1.5, left: 1.8 } }),
+    head: [pruned.head],
+    body: pruned.body,
+    columnStyles: pruned.columnStyles,
     willDrawPage: (data: any) => {
       if (data.pageNumber > 1) {
         drawPdfContinuationHeader(doc, `INFORME DE ASISTENCIA (${reportData.dateRangeLabel})`, activeTeamName);
       }
     },
-    columnStyles: {
-      0: { halign: 'center', cellWidth: 16, fontStyle: 'bold' },
-      1: { halign: 'left', fontStyle: 'bold' },
-      2: { halign: 'center', cellWidth: 26 },
-      3: { halign: 'center', cellWidth: 24 },
-      4: { halign: 'center', cellWidth: 18 },
-      5: { halign: 'center', cellWidth: 22, fontStyle: 'bold' },
-    },
     didParseCell: (data: any) => {
-      if (data.section === 'body' && data.column.index === 5) {
-        const val = parseInt(String(data.cell.raw || '').replace('%', ''), 10);
-        if (!isNaN(val)) {
-          data.cell.styles.textColor = val >= 80 ? PDF_COLORS.SUCCESS : val >= 50 ? PDF_COLORS.WARNING : PDF_COLORS.DANGER;
-        }
+      if (data.section === 'head') {
+        data.cell.styles.halign = data.column.index === nameColIdx ? 'left' : 'center';
       }
-      if (data.section === 'body' && includeDateCols && data.column.index >= 6) {
-        data.cell.styles.halign = 'center';
-        data.cell.styles.fontStyle = 'bold';
-        data.cell.styles.fontSize = 8;
-        if (data.cell.raw === 'SI') {
-          data.cell.styles.textColor = PDF_COLORS.SUCCESS;
-        } else if (data.cell.raw === 'NO') {
-          data.cell.styles.textColor = PDF_COLORS.DANGER;
-        }
+    },
+    willDrawCell: (data: any) => {
+      if (data.section !== 'body') return;
+      if (
+        data.column.index === pctColIdx ||
+        (licenseColIdx !== undefined && data.column.index === licenseColIdx) ||
+        dateColIndices.has(data.column.index)
+      ) {
+        hideCellTextForPill(data);
+      }
+    },
+    didDrawCell: (data: any) => {
+      if (data.section !== 'body') return;
+      if (data.column.index === pctColIdx) {
+        const txt = String(data.cell.__pillOriginalText || data.cell.raw || '0%');
+        const val = parseInt(txt.replace('%', ''), 10);
+        const tone: PdfPillTone = !isNaN(val) ? (val >= 80 ? 'emerald' : val >= 50 ? 'amber' : 'rose') : 'slate';
+        drawPdfStatusPill(doc, data.cell, txt, tone);
+      } else if (licenseColIdx !== undefined && data.column.index === licenseColIdx) {
+        const txt = String(data.cell.__pillOriginalText || data.cell.raw || '-');
+        drawPdfStatusPill(doc, data.cell, txt, txt === 'Refuerzo' ? 'blue' : 'slate');
+      } else if (dateColIndices.has(data.column.index)) {
+        const txt = String(data.cell.__pillOriginalText || data.cell.raw || '-');
+        const tone: PdfPillTone = txt === 'SI' ? 'emerald' : txt === 'NO' ? 'rose' : 'slate';
+        drawPdfStatusPill(doc, data.cell, txt, tone);
       }
     },
   });

@@ -2,7 +2,16 @@ import type jsPDF from 'jspdf';
 import { cacheService } from './cacheService';
 import type { Team } from '../types';
 import { sanitizeImageSrc } from '../shared/utils/urlSanitizer';
-import { PDF_COLORS, PDF_MARGIN_X, sanitizePdfText } from './pdfTheme';
+import {
+  PDF_COLORS,
+  PDF_FOOTER_SPACE,
+  PDF_KPI_VALUE_COLORS,
+  PDF_MARGIN_X,
+  PDF_PILL_PALETTE,
+  type PdfPillTone,
+  type PdfTone,
+  sanitizePdfText,
+} from './pdfTheme';
 
 export { sanitizePdfText };
 
@@ -333,4 +342,202 @@ export function drawPdfFooter(doc: jsPDF, teamName?: string): void {
     doc.text(leftText, PDF_MARGIN_X, pageH - 6.5);
     doc.text(`Página ${page} de ${totalPages}`, pageW - PDF_MARGIN_X, pageH - 6.5, { align: 'right' });
   }
+}
+
+export interface PdfKpiItem {
+  label: string;
+  value: string;
+  tone?: PdfTone;
+}
+
+/**
+ * Comprueba si cabe `minHeightNeeded` mm en la página actual antes de pintar una sección o bloque.
+ * Si no hay espacio suficiente, inserta nueva página (y cabecera de continuación opcional) evitando títulos huérfanos.
+ */
+export function ensureSpace(
+  doc: jsPDF,
+  currentY: number,
+  minHeightNeeded: number,
+  continuationHeaderOpts?: { title?: string; teamName?: string; topFallback?: number }
+): number {
+  const pageH = doc.internal.pageSize.getHeight();
+  if (currentY + minHeightNeeded <= pageH - PDF_FOOTER_SPACE) {
+    return currentY;
+  }
+  doc.addPage();
+  if (continuationHeaderOpts?.title) {
+    return drawPdfContinuationHeader(doc, continuationHeaderOpts.title, continuationHeaderOpts.teamName);
+  }
+  return continuationHeaderOpts?.topFallback ?? 16;
+}
+
+/**
+ * Banda horizontal ejecutiva de tarjetas KPI compactas (height 13.5 mm) debajo de la cabecera.
+ * Omite tarjetas sin valor y adapta tipografía para garantizar 0 desbordamientos.
+ */
+export function drawPdfKpiStrip(doc: jsPDF, startY: number, items: PdfKpiItem[]): number {
+  const validItems = (items || []).filter(it => sanitizePdfText(it.value).trim().length > 0);
+  if (validItems.length === 0) return startY;
+
+  const pageW = doc.internal.pageSize.getWidth();
+  const gap = 3;
+  const usableW = pageW - PDF_MARGIN_X * 2;
+  const cardW = (usableW - gap * (validItems.length - 1)) / validItems.length;
+  const cardH = 13.5;
+
+  validItems.forEach((item, idx) => {
+    const x = PDF_MARGIN_X + idx * (cardW + gap);
+    const label = sanitizePdfText(item.label).toUpperCase();
+    const rawVal = sanitizePdfText(item.value);
+    const toneColor = PDF_KPI_VALUE_COLORS[item.tone || 'neutral'] || PDF_COLORS.SLATE_900;
+
+    doc.setFillColor(...PDF_COLORS.SLATE_50);
+    doc.setDrawColor(...PDF_COLORS.SLATE_200);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, startY, cardW, cardH, 1.8, 1.8, 'FD');
+
+    const maxInnerW = Math.max(12, cardW - 5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(...PDF_COLORS.SLATE_500);
+    const labelLines = doc.splitTextToSize(label, maxInnerW);
+    doc.text(labelLines[0] || label, x + 2.8, startY + 4.3);
+
+    let valFontSize = 10.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(valFontSize);
+    while (valFontSize > 7.4 && doc.getTextWidth(rawVal) > maxInnerW) {
+      valFontSize -= 0.5;
+      doc.setFontSize(valFontSize);
+    }
+    doc.setTextColor(...toneColor);
+    const valLines = doc.splitTextToSize(rawVal, maxInnerW);
+    doc.text(valLines[0] || rawVal, x + 2.8, startY + 10.3);
+  });
+
+  return startY + cardH + 4;
+}
+
+/**
+ * Dibuja una franja compacta de sección (6 mm) comprobando espacio previo (`ensureSpace`)
+ * para que ningún título quede huérfano al final de página.
+ */
+export function drawSectionBanner(
+  doc: jsPDF,
+  y: number,
+  title: string,
+  pageWidth?: number,
+  margin = PDF_MARGIN_X,
+  options?: {
+    rightText?: string;
+    variant?: 'emerald' | 'slate';
+    minContentAfterMm?: number;
+    continuationTitle?: string;
+    teamName?: string;
+  }
+): number {
+  const bannerH = 6;
+  const safeY = ensureSpace(
+    doc,
+    y,
+    bannerH + (options?.minContentAfterMm ?? 18),
+    options?.continuationTitle
+      ? { title: options.continuationTitle, teamName: options.teamName }
+      : undefined
+  );
+
+  const totalW = pageWidth ?? doc.internal.pageSize.getWidth();
+  const usableW = totalW - margin * 2;
+  const isSlate = options?.variant === 'slate';
+
+  if (isSlate) {
+    doc.setFillColor(...PDF_COLORS.SLATE_100);
+    doc.setDrawColor(...PDF_COLORS.SLATE_200);
+    doc.setLineWidth(0.2);
+    doc.roundedRect(margin, safeY, usableW, bannerH, 1.2, 1.2, 'FD');
+    doc.setFillColor(...PDF_COLORS.BRAND_EMERALD);
+    doc.rect(margin, safeY, 1.8, bannerH, 'F');
+    doc.setTextColor(...PDF_COLORS.SLATE_900);
+  } else {
+    doc.setFillColor(...PDF_COLORS.BRAND_EMERALD);
+    doc.roundedRect(margin, safeY, usableW, bannerH, 1.2, 1.2, 'F');
+    doc.setTextColor(...PDF_COLORS.WHITE);
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  const leftOffset = isSlate ? 4 : 3;
+  doc.text(sanitizePdfText(title).toUpperCase(), margin + leftOffset, safeY + 4.1);
+
+  if (options?.rightText) {
+    doc.setFontSize(7.5);
+    doc.text(sanitizePdfText(options.rightText), margin + usableW - 3, safeY + 4.1, { align: 'right' });
+  }
+
+  return safeY + bannerH + 1.5;
+}
+
+/**
+ * Oculta el texto plano por defecto de jspdf-autotable en `willDrawCell` (preservando la altura de celda)
+ * para dibujar una cápsula pill limpia en `didDrawCell`.
+ */
+export function hideCellTextForPill(data: any): string {
+  const textFromLines = Array.isArray(data?.cell?.text)
+    ? data.cell.text.join(' ').trim()
+    : '';
+  const rawFallback = String(data?.cell?.raw ?? '').trim();
+  const original = sanitizePdfText(textFromLines || rawFallback);
+  if (data?.cell) {
+    data.cell.__pillOriginalText = original;
+    data.cell.text = [];
+  }
+  return original;
+}
+
+/**
+ * Pinta una cápsula redondeada centrada dentro de una celda de autoTable manteniendo intacto
+ * el fondo blanco/zebra de la propia celda (nunca bloque sólido de borde a borde).
+ */
+export function drawPdfStatusPill(
+  doc: jsPDF,
+  cell: { x: number; y: number; width: number; height: number; __pillOriginalText?: string },
+  text: string,
+  tone: PdfPillTone = 'slate'
+): void {
+  const cleanText = sanitizePdfText(text || cell.__pillOriginalText || '').trim();
+  if (!cleanText || cleanText === '-' || cleanText === 'N/D') {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...PDF_COLORS.SLATE_500);
+    doc.text('-', cell.x + cell.width / 2, cell.y + cell.height / 2 + 1, { align: 'center' });
+    return;
+  }
+
+  const palette = PDF_PILL_PALETTE[tone] || PDF_PILL_PALETTE.slate;
+  let fontSize = 7.3;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(fontSize);
+
+  const maxPillW = Math.max(8, cell.width - 2.2);
+  let textW = doc.getTextWidth(cleanText);
+  while (fontSize > 6.1 && textW + 4.5 > maxPillW) {
+    fontSize -= 0.3;
+    doc.setFontSize(fontSize);
+    textW = doc.getTextWidth(cleanText);
+  }
+
+  const pillW = Math.min(maxPillW, Math.max(10, textW + 5.6));
+  const pillH = Math.min(4.9, Math.max(3.9, cell.height - 1.4));
+  const pillX = cell.x + (cell.width - pillW) / 2;
+  const pillY = cell.y + (cell.height - pillH) / 2;
+  const radius = Math.min(2.4, pillH / 2);
+
+  doc.setFillColor(...palette.bg);
+  doc.setDrawColor(...palette.border);
+  doc.setLineWidth(0.18);
+  doc.roundedRect(pillX, pillY, pillW, pillH, radius, radius, 'FD');
+
+  doc.setTextColor(...palette.text);
+  const label = doc.splitTextToSize(cleanText, pillW - 2)[0] || cleanText;
+  doc.text(label, cell.x + cell.width / 2, pillY + pillH / 2 + fontSize * 0.125, { align: 'center' });
 }
