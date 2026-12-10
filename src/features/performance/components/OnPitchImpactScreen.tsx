@@ -17,6 +17,7 @@ import { ImpactGeneralTable } from './ImpactGeneralTable';
 import { ImpactScatterAndTop5 } from './ImpactScatterAndTop5';
 import { ImpactByPositionGrid } from './ImpactByPositionGrid';
 import { ImpactPairsPanel } from './ImpactPairsPanel';
+import { resolvePerformanceStatsConfig } from '../domain/statsCatalog';
 
 interface OnPitchImpactScreenProps {
   showOnlyActive: boolean;
@@ -32,20 +33,29 @@ const SUB_TABS: Array<{ id: ImpactSubTab; label: string; icon: React.FC<{ classN
 ];
 
 export const OnPitchImpactScreen: React.FC<OnPitchImpactScreenProps> = ({ showOnlyActive }) => {
-  const { activeTeam, teamSettings } = useTeam();
+  const { activeTeam, teamSettings, statMetrics } = useTeam();
+  const defaultMinMinutes = resolvePerformanceStatsConfig(
+    teamSettings?.performanceStatsConfig,
+    statMetrics
+  ).defaultImpactMinMinutes;
   const [matches, setMatches] = useState<MatchRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<ImpactSubTab>('general');
-  const [pairMinMinutes, setPairMinMinutes] = useState(90);
+  const [pairMinMinutes, setPairMinMinutes] = useState(defaultMinMinutes);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [filters, setFilters] = useState<ImpactFilters>({
     matchType: 'all',
     venue: 'all',
     opponentTier: 'all',
-    minMinutes: 90,
+    minMinutes: defaultMinMinutes,
   });
   const initializedTeamRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setFilters(prev => (prev.minMinutes === defaultMinMinutes ? prev : { ...prev, minMinutes: defaultMinMinutes }));
+    setPairMinMinutes(defaultMinMinutes);
+  }, [defaultMinMinutes]);
 
   useEffect(() => {
     let alive = true;
@@ -108,16 +118,8 @@ export const OnPitchImpactScreen: React.FC<OnPitchImpactScreenProps> = ({ showOn
     if (!report || exportingPdf) return;
     setExportingPdf(true);
     try {
-      await exportOnPitchImpactPdf({
-        report,
-        filters,
-        teamName: activeTeam?.name,
-        teamShield: activeTeam?.crestUrl || teamSettings?.crestUrl,
-        pairMinMinutes,
-      });
-    } finally {
-      setExportingPdf(false);
-    }
+      await exportOnPitchImpactPdf({ report, filters, teamName: activeTeam?.name, teamShield: activeTeam?.crestUrl || teamSettings?.crestUrl, pairMinMinutes });
+    } finally { setExportingPdf(false); }
   };
 
   if (loading && matches.length === 0) {
@@ -168,7 +170,7 @@ export const OnPitchImpactScreen: React.FC<OnPitchImpactScreenProps> = ({ showOn
           <BarChart3 className="w-7 h-7 text-slate-400 mx-auto" />
           <h3 className="text-[14px] font-bold text-slate-900">Sin partidos con cronología completa en este filtro</h3>
           <p className="text-[12.5px] text-slate-500 max-w-lg mx-auto">
-            El análisis por 90' requiere partidos con titulares y eventos de gol/sustitución con minuto registrado. Prueba a cambiar los filtros de contexto o registra tu próximo encuentro en Día de Partido.
+            El análisis por 90' requiere partidos con titulares y eventos de gol/sustitución con minuto registrado. Prueba a cambiar los filtros o registra tu próximo encuentro en Día de Partido.
           </p>
         </div>
       ) : (
@@ -176,13 +178,7 @@ export const OnPitchImpactScreen: React.FC<OnPitchImpactScreenProps> = ({ showOn
           {activeSubTab === 'general' && <ImpactGeneralTable report={report} minMinutes={filters.minMinutes} />}
           {activeSubTab === 'quadrant' && <ImpactScatterAndTop5 report={report} minMinutes={filters.minMinutes} />}
           {activeSubTab === 'position' && <ImpactByPositionGrid byPosition={report.byPosition} minMinutes={filters.minMinutes} />}
-          {activeSubTab === 'pairs' && (
-            <ImpactPairsPanel
-              pairs={report.pairs}
-              minSharedMinutes={pairMinMinutes}
-              onChangeMinSharedMinutes={setPairMinMinutes}
-            />
-          )}
+          {activeSubTab === 'pairs' && <ImpactPairsPanel pairs={report.pairs} minSharedMinutes={pairMinMinutes} onChangeMinSharedMinutes={setPairMinMinutes} />}
         </>
       )}
     </div>

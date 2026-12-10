@@ -92,7 +92,8 @@ export const CompetitionLinkStatusCard: React.FC<CompetitionLinkStatusCardProps>
           </div>
           {isLinked ? (
             <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-[12px] font-medium text-emerald-800">
-              <span>✅ Vinculado: {compName} · {groupName} · {clubName}</span>
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+              <span>Vinculado: {compName} · {groupName} · {clubName}</span>
             </div>
           ) : (
             <p className="text-[12px] text-slate-600">
@@ -111,7 +112,7 @@ export const CompetitionLinkStatusCard: React.FC<CompetitionLinkStatusCardProps>
                 className="h-8 px-3.5 rounded-md bg-[#059669] hover:bg-[#047857] text-white font-semibold text-[12px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {syncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                <span>🔄 Sincronizar Ahora</span>
+                <span>Sincronizar Ahora</span>
               </button>
               <button
                 type="button"
@@ -119,7 +120,7 @@ export const CompetitionLinkStatusCard: React.FC<CompetitionLinkStatusCardProps>
                 className="h-8 px-3 rounded-md bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-medium text-[12px] flex items-center gap-1.5 cursor-pointer"
               >
                 <Settings2 className="w-3.5 h-3.5 text-slate-500" />
-                <span>⚙️ Gestionar / Cambiar Grupo</span>
+                <span>Gestionar / Cambiar Grupo</span>
               </button>
             </>
           ) : (
@@ -129,7 +130,7 @@ export const CompetitionLinkStatusCard: React.FC<CompetitionLinkStatusCardProps>
               className="h-9 px-4 rounded-md bg-[#059669] hover:bg-[#047857] text-white font-semibold text-[12px] flex items-center gap-1.5 cursor-pointer"
             >
               <Shield className="w-4 h-4" />
-              <span>🛡️ Vincular Competición Oficial</span>
+              <span>Vincular Competición Oficial</span>
             </button>
           )}
         </div>

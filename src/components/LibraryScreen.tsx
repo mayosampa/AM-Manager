@@ -17,6 +17,7 @@ interface LibraryScreenProps {
   onNavigate?: (view: 'tactics') => void;
   onOpenSessionPrep?: (dateKey: string) => void;
   initialTab?: 'private' | 'club' | 'community';
+  coordinatorMode?: boolean;
   onConsumeInitialTab?: () => void;
 }
 
@@ -35,16 +36,17 @@ const getCategoryColor = (cat: string) =>
     ABP: 'text-purple-700 border-purple-200 bg-purple-50',
   }[cat] || 'text-slate-700 border-slate-200 bg-slate-100');
 
-export function LibraryScreen({ onNavigate, onOpenSessionPrep, initialTab, onConsumeInitialTab }: LibraryScreenProps) {
+export function LibraryScreen({ onNavigate, onOpenSessionPrep, initialTab, coordinatorMode = false, onConsumeInitialTab }: LibraryScreenProps) {
   const { savedExercises, deleteExercise, loadExerciseToBoard, saveExercise, cloneExerciseToPrivate, toggleShareExercise } = useSession();
   const { activeTeam, customCategories, updateCustomCategories } = useTeam();
   const { membership } = useClubMembership();
 
   const [librarySection, setLibrarySection] = useState<'exercises' | 'sessions'>('exercises');
-  const [libraryTab, setLibraryTab] = useState<'private' | 'club' | 'community'>(initialTab || 'private');
+  const [libraryTab, setLibraryTab] = useState<'private' | 'club' | 'community'>(coordinatorMode ? 'club' : initialTab || 'private');
   useEffect(() => {
-    if (initialTab) { setLibrarySection('exercises'); setLibraryTab(initialTab); onConsumeInitialTab?.(); }
-  }, [initialTab, onConsumeInitialTab]);
+    if (coordinatorMode) { setLibrarySection('exercises'); setLibraryTab('club'); }
+    else if (initialTab) { setLibrarySection('exercises'); setLibraryTab(initialTab); onConsumeInitialTab?.(); }
+  }, [coordinatorMode, initialTab, onConsumeInitialTab]);
   const [selectedCategory, setSelectedCategory] = useState('Todas');
   const [selectedModality, setSelectedModality] = useState<'Todas' | 'F7' | 'F11'>('Todas');
   const [searchQuery, setSearchQuery] = useState('');
@@ -60,31 +62,12 @@ export function LibraryScreen({ onNavigate, onOpenSessionPrep, initialTab, onCon
   const [showManageCategories, setShowManageCategories] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
 
-  const notify = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(prev => (prev === msg ? null : prev)), 3200);
-  };
-
-  const privateExercises = useMemo(
-    () => (savedExercises || []).filter(ex => !ex.ownerUserId || !membership.userId || ex.ownerUserId === membership.userId),
-    [savedExercises, membership.userId]
-  );
-
-  const clubExercises = useMemo(
-    () => (membership.club ? (savedExercises || []).filter(ex => ex.visibility === 'club') : []),
-    [savedExercises, membership.club]
-  );
-
-  const communityExercises = useMemo(
-    () => [...OFFICIAL_COMMUNITY_EXERCISES, ...(savedExercises || []).filter(ex => ex.isSharedToCommunity === true)],
-    [savedExercises]
-  );
-
+  const notify = (msg: string) => { setToastMsg(msg); setTimeout(() => setToastMsg(prev => (prev === msg ? null : prev)), 3200); };
+  const privateExercises = useMemo(() => (savedExercises || []).filter(ex => !ex.ownerUserId || !membership.userId || ex.ownerUserId === membership.userId), [savedExercises, membership.userId]);
+  const clubExercises = useMemo(() => (membership.club ? (savedExercises || []).filter(ex => ex.visibility === 'club') : []), [savedExercises, membership.club]);
+  const communityExercises = useMemo(() => [...OFFICIAL_COMMUNITY_EXERCISES, ...(savedExercises || []).filter(ex => ex.isSharedToCommunity === true)], [savedExercises]);
   const activeList = libraryTab === 'private' ? privateExercises : libraryTab === 'club' ? clubExercises : communityExercises;
-  const filterCategories = useMemo(
-    () => ['Todas', ...Array.from(new Set([...(libraryTab === 'community' ? [] : customCategories || []), ...COMMUNITY_CATEGORIES]))],
-    [libraryTab, customCategories]
-  );
+  const filterCategories = useMemo(() => ['Todas', ...Array.from(new Set([...(libraryTab === 'community' ? [] : customCategories || []), ...COMMUNITY_CATEGORIES]))], [libraryTab, customCategories]);
 
   const filteredExercises = activeList.filter(ex => {
     const matchCat = selectedCategory === 'Todas' || mapLegacyCategory(ex.category || 'Otros') === selectedCategory;

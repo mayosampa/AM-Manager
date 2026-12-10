@@ -42,7 +42,7 @@ export const ClubWorkspaceSection: React.FC = () => {
       <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Building2 className="w-4 h-4 text-[#059669]" />
-          <h2 className="text-[13px] font-semibold text-slate-900">🏛️ Espacio de Club</h2>
+          <h2 className="text-[13px] font-semibold text-slate-900">Espacio de Club</h2>
         </div>
         {membership.club && (
           <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
@@ -94,7 +94,7 @@ export const ClubWorkspaceSection: React.FC = () => {
               )}
             </div>
             <p className="text-[11.5px] text-slate-500">
-              Ya puedes compartir ejercicios en la pestaña <strong>🛡️ Mi Club</strong> de la Biblioteca y en la Pizarra Táctica.
+              Ya puedes compartir ejercicios en la pestaña <strong>Mi Club</strong> de la Biblioteca y en la Pizarra Táctica.
             </p>
           </div>
         ) : (

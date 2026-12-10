@@ -333,6 +333,8 @@ export interface Team {
   name: string;
   modality: 'F7' | 'F11';
   players: Player[];
+  ownerUserId?: string;
+  clubId?: string | null;
   activeCallUp?: string[]; // Array of Player IDs for the current active match call-up
   fines?: Fine[];
   crestUrl?: string;

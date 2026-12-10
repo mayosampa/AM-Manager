@@ -22,10 +22,11 @@ const uid = () => Math.random().toString(36).substring(2, 9);
 export interface UseBoardManagerOptions {
   isolated?: boolean;
   initialFreehand?: boolean;
+  defaultVisibility?: 'private' | 'club';
 }
 
 export function useBoardManager(options: UseBoardManagerOptions = {}) {
-  const { isolated = false, initialFreehand = false } = options;
+  const { isolated = false, initialFreehand = false, defaultVisibility = 'private' } = options;
   const { loadedExercise, clearLoadedExercise } = useSession();
   const { activeTeam } = useTeam();
   const isF7 = activeTeam?.modality === 'F7';
@@ -102,8 +103,15 @@ export function useBoardManager(options: UseBoardManagerOptions = {}) {
       (loadedExercise?.modality as 'F7' | 'F11' | 'Universal') ||
       (loadedExercise?.format === 'F7' ? 'F7' : loadedExercise?.format === 'F11' ? 'F11' : 'Universal'),
     notes: loadedExercise?.notes || loadedExercise?.description || '',
-    visibility: loadedExercise?.visibility === 'club' ? 'club' : 'private',
+    visibility: loadedExercise ? (loadedExercise.visibility === 'club' ? 'club' : 'private') : defaultVisibility,
   }));
+
+  // Al cambiar entre modo Entrenador/Coordinación en un lienzo nuevo, sincroniza la visibilidad por defecto.
+  useEffect(() => {
+    if (!isolated && !loadedExercise) {
+      setExerciseMeta(prev => (prev.id ? prev : { ...prev, visibility: defaultVisibility }));
+    }
+  }, [defaultVisibility, isolated, loadedExercise]);
 
   // Sync when loading an exercise from Library
   useEffect(() => {

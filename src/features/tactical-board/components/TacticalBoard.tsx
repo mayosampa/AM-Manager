@@ -18,10 +18,11 @@ const DEFAULT_CATEGORIES = ['Calentamiento', 'Posesión', 'Transiciones', 'Traba
 
 interface TacticalBoardProps {
   onExit?: () => void;
+  defaultVisibility?: 'private' | 'club';
 }
 
-export function TacticalBoard({ onExit }: TacticalBoardProps = {}) {
-  const manager = useBoardManager();
+export function TacticalBoard({ onExit, defaultVisibility = 'private' }: TacticalBoardProps = {}) {
+  const manager = useBoardManager({ defaultVisibility });
   const { boardState, pitchType, setPitchType, isPlaying, savedScenes, saveScene, loadScene, clearBoard, exerciseMeta, setExerciseMeta } = manager;
   const { saveExercise } = useSession();
   const { activeTeam, customCategories } = useTeam();

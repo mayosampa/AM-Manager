@@ -96,10 +96,12 @@ export const db: DataService = {
           if (cached) return cached;
           fail('getTeams', error);
         }
-        const mapped = (data || []).map(row => ({
+        const mapped: Team[] = (data || []).map(row => ({
           id: row.id,
           name: row.name,
           modality: row.modality,
+          ownerUserId: row.user_id || undefined,
+          clubId: row.club_id ?? null,
           players: (row.players || []).filter(Boolean),
           fines: row.fines || [],
           activeCallUp: row.active_call_up || [],
@@ -115,19 +117,41 @@ export const db: DataService = {
 
   async saveTeam(team: Team): Promise<void> {
     const userId = await requireAuthUserId();
+    let resolvedClubId: string | null | undefined = team.clubId;
+    if (resolvedClubId === undefined) {
+      try {
+        const { data: membershipRow } = await supabase
+          .from('club_members')
+          .select('club_id')
+          .eq('user_id', userId)
+          .limit(1)
+          .maybeSingle();
+        resolvedClubId = membershipRow?.club_id ?? null;
+      } catch {
+        resolvedClubId = null;
+      }
+    }
+
+    const enrichedTeam: Team = {
+      ...team,
+      ownerUserId: team.ownerUserId || userId,
+      clubId: resolvedClubId ?? null,
+    };
+
     const cachedTeams = cacheService.get<Team[]>('teams', []);
-    const nextTeams = [...cachedTeams.filter(t => t.id !== team.id), team];
+    const nextTeams = [...cachedTeams.filter(t => t.id !== team.id), enrichedTeam];
     cacheService.set('teams', nextTeams);
 
     const { error } = await upsertScoped(
       'teams',
       {
-        id: team.id,
-        name: team.name,
-        modality: team.modality,
-        players: team.players,
-        fines: team.fines || [],
-        active_call_up: team.activeCallUp || [],
+        id: enrichedTeam.id,
+        name: enrichedTeam.name,
+        modality: enrichedTeam.modality,
+        club_id: enrichedTeam.clubId ?? null,
+        players: enrichedTeam.players,
+        fines: enrichedTeam.fines || [],
+        active_call_up: enrichedTeam.activeCallUp || [],
       },
       userId
     );

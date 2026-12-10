@@ -6,23 +6,27 @@ import { aggregatePlayerStats, PlayerStatsAggregated } from '../services/playerS
 
 export type { PlayerStatsAggregated };
 
-export function useTeamStats() {
+export function useTeamPerformanceData() {
   const { activeTeam } = useTeam();
   const [history, setHistory] = useState<MatchRecord[]>([]);
 
   useEffect(() => {
     let isMounted = true;
     if (activeTeam?.id) {
-      db.getMatches(activeTeam.id).then(matches => {
-        if (isMounted) setHistory(matches);
-      }).catch(err => {
-        console.error("Error fetching match history for stats:", err);
-        if (isMounted) setHistory([]);
-      });
+      db.getMatches(activeTeam.id)
+        .then(matches => {
+          if (isMounted) setHistory(matches);
+        })
+        .catch(err => {
+          console.error('Error fetching match history for stats:', err);
+          if (isMounted) setHistory([]);
+        });
     } else {
       setHistory([]);
     }
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [activeTeam?.id]);
 
   const stats = useMemo(() => {
@@ -30,5 +34,9 @@ export function useTeamStats() {
     return aggregatePlayerStats(activeTeam.players || [], history, activeTeam.id);
   }, [activeTeam?.players, history, activeTeam?.id]);
 
-  return stats;
+  return { stats, matches: history };
+}
+
+export function useTeamStats() {
+  return useTeamPerformanceData().stats;
 }
