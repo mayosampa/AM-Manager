@@ -1,42 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
-  <!-- Monograma táctico AM sin recuadro exterior sobre fondo transparente -->
-  <g transform="translate(256 256) scale(1.06) translate(-256 -256)">
-    <!-- Letra A en negro carbón (#0F172A) -->
+  <!-- Contenedor circular sobrio con margen interior equilibrado -->
+  <circle cx="256" cy="256" r="242" fill="#0F172A" stroke="#334155" stroke-width="6" />
+
+  <!-- Monograma táctico AM centrado con respiración limpia -->
+  <g transform="translate(256 256) scale(0.76) translate(-256 -256)">
+    <!-- Letra A en blanco puro (#FFFFFF) para máximo contraste -->
     <path
       d="M38 365 L138 146 H188 L242 252 L205 274 L163 190 L86 365 H38 Z"
-      fill="#0F172A"
+      fill="#FFFFFF"
     />
     <path
       d="M221 304 L258 282 L302 365 H252 L221 304 Z"
-      fill="#0F172A"
+      fill="#FFFFFF"
     />
 
-    <!-- Letra M en verde esmeralda deportivo (#059669) -->
+    <!-- Letra M en verde esmeralda brillante (#10B981) -->
     <path
       d="M225 146 H273 L296 182 L250 193 L274 216 L246 240 L225 198 V146 Z"
-      fill="#059669"
+      fill="#10B981"
     />
     <path
       d="M293 259 L307 248 L330 270 L335 244 L350 268 L428 146 H474 V365 H429 V220 L362 325 H338 L293 259 Z"
-      fill="#059669"
+      fill="#10B981"
     />
 
     <!-- Flecha táctica curva -->
-    <circle cx="151" cy="310" r="16" stroke="#059669" stroke-width="11" fill="none" />
+    <circle cx="151" cy="310" r="16" stroke="#10B981" stroke-width="11" fill="#0F172A" />
     <path
       d="M166 306 C206 296 254 270 293 226"
-      stroke="#059669"
+      stroke="#10B981"
       stroke-width="18"
       stroke-linecap="round"
     />
     <path
       d="M270 198 L338 183 L325 251 L270 198 Z"
-      fill="#059669"
+      fill="#10B981"
     />
 
     <!-- 3 Cruces tácticas (X) -->
-    <path d="M150 242 L178 270 M178 242 L150 270" stroke="#0F172A" stroke-width="10" stroke-linecap="round" />
-    <path d="M186 333 L214 361 M214 333 L186 361" stroke="#0F172A" stroke-width="10" stroke-linecap="round" />
-    <path d="M350 150 L378 178 M378 150 L350 178" stroke="#059669" stroke-width="10" stroke-linecap="round" />
+    <path d="M150 242 L178 270 M178 242 L150 270" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" />
+    <path d="M186 333 L214 361 M214 333 L186 361" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" />
+    <path d="M350 150 L378 178 M378 150 L350 178" stroke="#10B981" stroke-width="10" stroke-linecap="round" />
   </g>
 </svg>
