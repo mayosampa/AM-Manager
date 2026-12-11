@@ -8,6 +8,7 @@ import { LoginHeroSection } from '../features/landing/components/LoginHeroSectio
 import { LandingCoreWorkflowPreview } from '../features/landing/components/LandingCoreWorkflowPreview';
 import { LandingClubCoordinationSection } from '../features/landing/components/LandingClubCoordinationSection';
 import { LandingAllModulesGuide } from '../features/landing/components/LandingAllModulesGuide';
+import { SupportContactCard } from '../features/support/components/SupportContactCard';
 import type { PublicAuthTab } from '../features/auth/components/PublicAuthCard';
 import type { CoachRole } from '../services/userProfileService';
 
@@ -23,6 +24,7 @@ const TOP_NAV_LINKS = [
   { href: '#coordinacion-club', label: 'Coordinación de Club' },
   { href: '#todos-los-apartados', label: 'Todos los Apartados' },
   { href: '#instalar-app', label: 'Instalar App' },
+  { href: '#soporte', label: 'Soporte' },
 ];
 
 export function Login({ initialAuthMode = 'login', onAuthModeChange }: LoginProps) {
@@ -105,6 +107,11 @@ export function Login({ initialAuthMode = 'login', onAuthModeChange }: LoginProp
         <LandingCoreWorkflowPreview />
         <LandingClubCoordinationSection onSelectClubRegister={focusClubRegister} />
         <LandingAllModulesGuide onFocusAccess={() => focusAuthCard('register')} />
+        <section id="soporte" className="bg-white border-b border-slate-200 py-12 sm:py-14">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6">
+            <SupportContactCard variant="landing" onOpenLegal={setLegalTab} />
+          </div>
+        </section>
       </main>
 
       <footer className="bg-white border-t border-slate-200 py-8 pb-16 sm:pb-10">
@@ -115,6 +122,7 @@ export function Login({ initialAuthMode = 'login', onAuthModeChange }: LoginProp
             <span className="font-mono text-slate-600">ammanager.es</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <a href="#soporte" className="hover:text-slate-900">Soporte</a>
             <button type="button" onClick={() => setLegalTab('terms')} className="hover:text-slate-900 cursor-pointer">Aviso Legal</button>
             <button type="button" onClick={() => setLegalTab('privacy')} className="hover:text-slate-900 cursor-pointer">Política de Privacidad</button>
             <button type="button" onClick={() => setLegalTab('dpa')} className="hover:text-slate-900 cursor-pointer">Contrato DPA (Art. 28)</button>

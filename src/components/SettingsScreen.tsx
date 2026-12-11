@@ -7,6 +7,8 @@ import { SettingsPerformanceTab } from '../features/settings/components/Settings
 import { SettingsCoordinatorClubTab } from '../features/settings/components/SettingsCoordinatorClubTab';
 import { ClubWorkspaceSection } from '../features/club/components/ClubWorkspaceSection';
 import { AccountLegalSection } from '../features/settings/components/AccountLegalSection';
+import { SupportContactCard } from '../features/support/components/SupportContactCard';
+import { LegalDocType, LegalModals } from '../features/legal/components/LegalModals';
 
 interface SettingsScreenProps {
   workspaceMode?: WorkspaceMode;
@@ -34,6 +36,7 @@ export function SettingsScreen({
 }: SettingsScreenProps = {}) {
   const [coachTab, setCoachTab] = useState<CoachSettingsTab>('team');
   const [coordTab, setCoordTab] = useState<CoordinatorSettingsTab>('club');
+  const [legalTab, setLegalTab] = useState<LegalDocType | null>(null);
 
   useEffect(() => {
     if (workspaceMode === 'coordinator') setCoordTab('club');
@@ -106,7 +109,10 @@ export function SettingsScreen({
         coordTab === 'club' ? (
           <SettingsCoordinatorClubTab onTeamCreated={onTeamCreatedSwitchToCoach} />
         ) : (
-          <AccountLegalSection />
+          <div className="space-y-5">
+            <AccountLegalSection />
+            <SupportContactCard variant="settings" onOpenLegal={setLegalTab} />
+          </div>
         )
       ) : (
         <>
@@ -117,10 +123,12 @@ export function SettingsScreen({
             <div className="space-y-5">
               <ClubWorkspaceSection />
               <AccountLegalSection />
+              <SupportContactCard variant="settings" onOpenLegal={setLegalTab} />
             </div>
           )}
         </>
       )}
+      <LegalModals isOpen={legalTab !== null} initialTab={legalTab || 'terms'} onClose={() => setLegalTab(null)} />
     </div>
   );
 }

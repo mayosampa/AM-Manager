@@ -42,6 +42,15 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         // Force the new SW to take control immediately on update
         injectRegister: 'auto',
+        includeAssets: [
+          'am-logo.svg',
+          'favicon-32x32.png',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'og-image.png',
+        ],
         workbox: {
           // Skip waiting so new SW activates the moment it's installed
           skipWaiting: true,
@@ -59,7 +68,7 @@ export default defineConfig(() => {
                 request.destination === 'style',
               handler: 'NetworkFirst' as const,
               options: {
-                cacheName: 'app-shell-v9',
+                cacheName: 'app-shell-v10',
                 networkTimeoutSeconds: 5,
                 expiration: {
                   maxEntries: 80,
@@ -75,7 +84,7 @@ export default defineConfig(() => {
                 request.destination === 'font',
               handler: 'CacheFirst' as const,
               options: {
-                cacheName: 'static-assets-v4',
+                cacheName: 'static-assets-v5',
                 expiration: {
                   maxEntries: 60,
                   maxAgeSeconds: 7 * 24 * 60 * 60, // 7 days
@@ -86,9 +95,10 @@ export default defineConfig(() => {
           ],
         },
         manifest: {
+          id: '/',
           name: 'AM Manager',
           short_name: 'AM Manager',
-          description: 'Prepara tus entrenamientos, dirige el partido en directo y obtén tus estadísticas al instante.',
+          description: 'Prepara tus entrenamientos en pizarra, dirige el partido en directo, obtén estadísticas automáticas y coordina todo tu club.',
           lang: 'es',
           start_url: '/',
           scope: '/',
